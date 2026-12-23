@@ -1,0 +1,130 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: Display;
+  src: url("./components/video/fonts/Bricolage.ttf");
+  font-weight: 800;
+}
+@font-face {
+  font-family: Body;
+  src: url("./components/video/fonts/Atkinson.ttf");
+  font-weight: 700;
+}
+@font-face {
+  font-family: Code;
+  src: url("./components/video/fonts/JetBrains.ttf");
+  font-weight: 700;
+}
+:root {
+  --ink: #0e2a2e;
+  --sun: #ffbf1c;
+  --paper: #f3eddf;
+  --pine: #1d714f;
+  --font-display: Display, sans-serif;
+  --font-body: Body, sans-serif;
+  --font-mono: Code, monospace;
+}
+.film {
+  font:
+    700 4.75vmin/1.14 Body,
+    sans-serif;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.film img {
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+.display {
+  font:
+    800 12vmin/0.96 Display,
+    sans-serif;
+  letter-spacing: -0.052em;
+}
+.code {
+  font:
+    700 3vmin/1.25 Code,
+    monospace;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.tape {
+  position: absolute;
+  bottom: 0;
+  height: 1.75vmin;
+  left: -10vmin;
+  right: -10vmin;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--ink) 0 2.12vmin,
+    var(--sun) 2.12vmin 4.24vmin
+  );
+  animation: tape 1.8s linear infinite;
+}
+@keyframes tape {
+  to {
+    transform: translateX(6vmin);
+  }
+}
+@theme inline {
+  --color-primary: var(--color-primary);
+  --color-secondary: var(--color-secondary);
+  --color-accent: var(--color-accent);
+  --color-bg-light: var(--color-bg-light);
+  --color-bg-dark: var(--color-bg-dark);
+  --color-bg-muted: var(--color-bg-muted);
+  --color-text-primary: var(--color-text-primary);
+  --color-text-secondary: var(--color-text-secondary);
+  --color-text-muted: var(--color-text-muted);
+  --color-text-inverse: var(--color-text-inverse);
+  --color-success: var(--color-success);
+  --color-warning: var(--color-warning);
+  --color-error: var(--color-error);
+  --font-display: var(--font-display);
+  --font-body: var(--font-body);
+  --font-mono: var(--font-mono);
+}
+
+body {
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.video-media-frame {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  width: 100%;
+}
+
+.video-media-frame > :is(img, video) {
+  display: block;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  width: 100%;
+}
+
+.video-media-frame[data-media-fit="contain"] > :is(img, video) {
+  object-fit: contain;
+}
+
+.video-media-frame[data-media-position="top"] > :is(img, video) {
+  object-position: top;
+}
+
+.video-media-frame[data-media-position="right"] > :is(img, video) {
+  object-position: right;
+}
+
+.video-media-frame[data-media-position="bottom"] > :is(img, video) {
+  object-position: bottom;
+}
+
+.video-media-frame[data-media-position="left"] > :is(img, video) {
+  object-position: left;
+}

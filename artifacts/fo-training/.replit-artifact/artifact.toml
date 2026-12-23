@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "FO Training & OJT"
+description = "A training app for Field Officers: a five-day on-the-job training checklist where each day unlocks only after the previous day is approved by a trainer, a final OJT quiz, and a certificate of completion. Trainers and admins review days, manage FOs, publish updates with quizzes, and keep a content library."
+version = "1.0.0"
+id = "artifacts/fo-training"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19855
+
+[services.development]
+run = "pnpm --filter @workspace/fo-training run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/fo-training", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/fo-training/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19855"
+BASE_PATH = "/"

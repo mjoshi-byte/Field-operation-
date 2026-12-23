@@ -1,0 +1,612 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "W0jveJyGyyLwoZVj6Pyhs"
+uri = "file://attached_assets/testing_screenshot/yj22uo.jpg"
+type = "image"
+title = "Update preview: English"
+description = "Text, attached Library file, quiz with the correct answer in green"
+logical_id = "14bf721b-e73c-4810-b61e-557762efc9aa"
+content_hash = "sha256:6aaa77a49877d3a7c87c49f1cfb69d50c211ff543cc4af6b3708c013c302df5c"
+size = 172937
+mtime_ms = 1796834913996
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/14bf721b-e73c-4810-b61e-557762efc9aa/dbf81fc3-a1d6-446f-91bd-4b947a91659d"
+storage_version_token = "1796834925784778"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "PABRN1N5_v2-nLnZrSvqP"
+uri = "file://attached_assets/testing_screenshot/8ybset.jpg"
+type = "image"
+title = "Update preview: Hindi"
+description = "Hindi text, same attachment, note that Hindi readers take the English quiz"
+logical_id = "4c74cbc8-7ea3-4055-bb86-82e0bdaaf24f"
+content_hash = "sha256:becc99c3efc173d9bddb3512b37f8135296306668e7b6c15c2740c7d88f67ee7"
+size = 172756
+mtime_ms = 1796834913996
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/4c74cbc8-7ea3-4055-bb86-82e0bdaaf24f/59dba886-986b-41d8-96da-8469f1730863"
+storage_version_token = "1796834926159054"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "XvMXUxKbeSInEHXmnGabS"
+uri = "file://attached_assets/testing_screenshot/quhtfw.jpg"
+type = "image"
+title = "Quiz preview"
+description = "Standalone quiz before publishing"
+logical_id = "c628cba9-2cf2-489b-8474-35af6b367403"
+content_hash = "sha256:62d9effb19e3259f9d25f1f2bede887926afae032cf43e2950c3fb215e231d2b"
+size = 132301
+mtime_ms = 1796834768033
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/c628cba9-2cf2-489b-8474-35af6b367403/4c97b876-4c9b-4ef7-93ac-93237e8910eb"
+storage_version_token = "1796834926530661"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "_tUwQ-K1l4V4hOyDbY_oB"
+uri = "file://attached_assets/testing_screenshot/afubq0.jpg"
+type = "image"
+title = "Preview: Prism PPT"
+description = "Your Prism-Module slides shown as pages (39) inside the preview"
+logical_id = "e2b28d73-6a2f-489a-83d8-ec6bdd4d2145"
+content_hash = "sha256:0343c1b311ef56ad5487a6f1bd574be0df64f98a6f11aa700468429f7f02fabd"
+size = 166050
+mtime_ms = 1796881592495
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/e2b28d73-6a2f-489a-83d8-ec6bdd4d2145/ecc94266-3573-4ca9-825c-66c44e37ba3e"
+storage_version_token = "1796881601003164"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "FX5uqr3CvCX6bz9rWay0A"
+uri = "file://attached_assets/testing_screenshot/kzkj6h.jpg"
+type = "image"
+title = "Preview: Power Bank video"
+description = "Your PB_SOP video playing inside the preview"
+logical_id = "f139e5f8-38ea-4dcd-925c-155ce11d636d"
+content_hash = "sha256:bdff67ff859e9a1557c3410997412fdc86d3af98060ecf4c5410e4c4ebde4e43"
+size = 186516
+mtime_ms = 1796881592495
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/f139e5f8-38ea-4dcd-925c-155ce11d636d/0c12089d-71a1-4eb3-9a38-0c33d39481a0"
+storage_version_token = "1796881601406509"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "K72IQqaccp4opEyaXOCcJ"
+uri = "file://attached_assets/testing_screenshot/u4tfc6.jpg"
+type = "image"
+title = "Preview: FO Daily Operations guide"
+description = "Your PDF guide inside the preview"
+logical_id = "a78eb6cd-5c35-4228-b462-6266511cc2cd"
+content_hash = "sha256:067b6d236f3716a99c15187631a72b36cd85263d827a3276be256a2215c4b285"
+size = 195920
+mtime_ms = 1796881592495
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/a78eb6cd-5c35-4228-b462-6266511cc2cd/888bf947-6548-4bfd-bb5b-f5e43ca1048c"
+storage_version_token = "1796881601815921"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "8Qh_U2nXJQRv2DyNOQN4F"
+uri = "file://attached_assets/production-fo-demo.mp4"
+type = "video"
+title = "Production FO demo video"
+description = "2.5-minute phone walkthrough: sign in, Home, Updates (acknowledge + quiz), Quizzes, Library, History and language switch."
+logical_id = "072dc532-14eb-4d36-aec0-5d6303ec5e90"
+content_hash = "sha256:825edf44bed9d8735f46f3263cbb3faf449dbe478936e6cc1f0397fce2fe1b66"
+size = 3666488
+mtime_ms = 1796888169273
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/072dc532-14eb-4d36-aec0-5d6303ec5e90/9fda9677-7dcb-4ed1-8b51-7c95708b7169"
+storage_version_token = "1796888180331610"
+content_type = "video/mp4"
+
+[[outputs]]
+id = "VRKV7xF8nYE6yB56ZaUDL"
+uri = "file://generated-artifacts/library-add-mockup.jpg"
+type = "image"
+title = "Mockup: Add to library, 2 options"
+description = "Left: create a master folder. Right: pick an existing folder and upload into it. Mockup only; the app is unchanged."
+logical_id = "1f1c75b9-d039-47f9-aba1-a8e61e6b04ce"
+content_hash = "sha256:306931908b599e548c837d195201f32df3c0765b30b861d1f96065e32c1ef1e2"
+size = 121223
+mtime_ms = 1797319156024
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/1f1c75b9-d039-47f9-aba1-a8e61e6b04ce/0510c31a-aac7-4dd7-b6b8-f5b7083834b8"
+storage_version_token = "1797319160559708"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "hEWpYZMHip-A_FrFSLQ5A"
+uri = "file://generated-artifacts/update-tracking-mockup.jpg"
+type = "image"
+title = "Update tracking + last login (mockup)"
+description = "City-wise done/pending list per update, and last login on People."
+logical_id = "991eec05-f017-4c6c-9cad-10b867fee015"
+content_hash = "sha256:679bcc14541a0d223231538f08188e0ade0f42afe9f516aaaf9b318976ec4781"
+size = 125755
+mtime_ms = 1796967639713
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/991eec05-f017-4c6c-9cad-10b867fee015/6a8a45dc-9ebf-4da0-be2f-be7d6f9bcb2b"
+storage_version_token = "1796967643553593"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "B8Z-2BsTBw4RpwUcutHpF"
+uri = "file://generated-artifacts/ojt-scoring-mockup.jpg"
+type = "image"
+title = "OJT scoring and scorecard (mockup)"
+description = "Trainer scoring 0/1/2, scorecard with average and result, 2 new Overview cards, checklist editor, quiz Send to options."
+logical_id = "14d9ed4f-cdb5-431d-9cf3-a2f076805677"
+content_hash = "sha256:5f974b091e3d7e4b371e699d0ec96fc05818f27dac705171342639183c3ff091"
+size = 191642
+mtime_ms = 1796981346185
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/14d9ed4f-cdb5-431d-9cf3-a2f076805677/2184e9a4-54f2-45b3-8c64-f51048d18ded"
+storage_version_token = "1796981350735290"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "GQlmbKKz9zZILvSK39NKQ"
+uri = "file://generated-artifacts/rig-media-fo.jpg"
+type = "image"
+title = "Rig media – FO page (mockup)"
+description = "What a Production FO sees on the new Rig media tab."
+logical_id = "83c90de9-1560-4034-9c2b-fc1390f42b7a"
+content_hash = "sha256:a0993361e8b2d1426dfcc642aa53500cd212d60489def4446f268545504d90d5"
+size = 83744
+mtime_ms = 1797231191943
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/83c90de9-1560-4034-9c2b-fc1390f42b7a/6774cdf4-7abc-477a-beb2-db62bbc0873e"
+storage_version_token = "1797231198555837"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "MIXsoLVk5CBBzMcOcwXPg"
+uri = "file://generated-artifacts/rig-media-admin.jpg"
+type = "image"
+title = "Rig media – admin review (mockup)"
+description = "Where admins approve or reject each upload before it goes to Google Drive."
+logical_id = "9fc08191-72d5-440c-a1cd-c57ab589bfd1"
+content_hash = "sha256:943e68c89e193a74822e57ffc258d13cf3cb442835302544531375cbd29858a9"
+size = 95940
+mtime_ms = 1797231193515
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/9fc08191-72d5-440c-a1cd-c57ab589bfd1/25274ff0-f4d0-4a46-9928-57fff2577820"
+storage_version_token = "1797231198910982"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "QD82JDoGvIX2It80AUz50"
+uri = "file://generated-artifacts/fo-rig-1.jpg"
+type = "image"
+title = "1. FO opens Rig media"
+description = "Phone view: city, shift and IC number, with the 8 items locked."
+logical_id = "a0605cd2-cb2b-46d9-8d03-f345e261a663"
+content_hash = "sha256:3f907c0bc2ad1b49859fad57f298c13901a7d3c6ec30ce4e5d6bf8bf2a27693b"
+size = 108850
+mtime_ms = 1797237566714
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/a0605cd2-cb2b-46d9-8d03-f345e261a663/5ac0621d-0186-4a85-838b-5148403d9621"
+storage_version_token = "1797237595848538"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "e_8HNOsoE_-QCZYo1lxx4"
+uri = "file://generated-artifacts/fo-rig-2.jpg"
+type = "image"
+title = "2. Details filled in"
+description = "Mangalore, IC-356: Pre-check is open, the rest stay locked."
+logical_id = "c2f4aad8-8d7b-49da-a887-e5b5b8669586"
+content_hash = "sha256:41bfe58ae0453649acaa57aad7c1dac9c5d25d0d05da31e817fd9523a3a5866e"
+size = 145839
+mtime_ms = 1797237568690
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/c2f4aad8-8d7b-49da-a887-e5b5b8669586/6d69ce83-4d94-486b-a483-a86465db75c5"
+storage_version_token = "1797237596212453"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "9iN9yPfBks7M5f9J0Hp5c"
+uri = "file://generated-artifacts/fo-rig-3.jpg"
+type = "image"
+title = "3. Uploading Pre-check"
+description = "Record or pick a video from the phone, then Upload for approval."
+logical_id = "63f211d1-86fc-4493-9ef7-0e319f2b5177"
+content_hash = "sha256:7169d84f0f53f2acb7d2291f22ad5d1b65683620fa316e014f344c5c8643d8af"
+size = 117970
+mtime_ms = 1797237588906
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/63f211d1-86fc-4493-9ef7-0e319f2b5177/81f63068-13a0-43af-80d5-35a45c6d24f1"
+storage_version_token = "1797237596548867"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "15aO0K17RRJOd0k_12xHx"
+uri = "file://generated-artifacts/fo-nav-360.jpg"
+type = "image"
+title = "Bottom bar in one line (small phone)"
+description = "All 5 tabs fit in one row; the header no longer overflows on small phones."
+logical_id = "2fb900e3-90fb-4557-baef-2f315a296f2b"
+content_hash = "sha256:5d9baf6a1fb3382795efd30fcfc55364903ac91719b64f8a944993e86f0bf215"
+size = 101893
+mtime_ms = 1797238635222
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/2fb900e3-90fb-4557-baef-2f315a296f2b/be44d9e0-b429-4220-89ad-2906f7121466"
+storage_version_token = "1797238653560596"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "JEnLlpxx6-1X2Q2RSWJjS"
+uri = "file://generated-artifacts/fo-icname.jpg"
+type = "image"
+title = "IC name for every city"
+description = "Pune example: FO types the IC name, then the IC number."
+logical_id = "ce5fa128-d446-4b4a-8ae2-cf0c3b41aa47"
+content_hash = "sha256:9b56ddea07e69e9e727f923fec0eedef2d789552efb025c16879c03e02c62e73"
+size = 115549
+mtime_ms = 1797246018079
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/ce5fa128-d446-4b4a-8ae2-cf0c3b41aa47/045dd295-ba3c-4f4c-bbd8-2850430f5d51"
+storage_version_token = "1797246093885521"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "AvtEDKkE095ad-7gmE9uC"
+uri = "file://generated-artifacts/qa-queue.jpg"
+type = "image"
+title = "QA review page: Drive link + IC name filter"
+description = "All cities shows the main Drive folder link; Review queue has IC Names filter."
+logical_id = "bfec6cde-04d6-426c-aa31-1cfe5f24ff64"
+content_hash = "sha256:69f3cf851a05e4f202a563573c4a74037c015f9ef6ea186df03144aa7f23d2e6"
+size = 64791
+mtime_ms = 1797249418922
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/bfec6cde-04d6-426c-aa31-1cfe5f24ff64/6882598e-0172-40b0-a796-dc2602073d33"
+storage_version_token = "1797249427648796"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "bophzoG1ub44xVXVFCz0m"
+uri = "file://generated-artifacts/qa-page.jpg"
+type = "image"
+title = "QA review page (what QA people see)"
+description = "Rig Media Portal page with sample uploads: city picker, Drive/Sheet links, counts, IC Names filter, review cards."
+logical_id = "7e4a7eb8-45ff-4d38-a74e-0ef460e8eb1e"
+content_hash = "sha256:bb234fb98fdb0dd02b776ceea722d793cbcc38eef1f2c5cc0b6c8ca9b885d0ba"
+size = 78622
+mtime_ms = 1797249566114
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/7e4a7eb8-45ff-4d38-a74e-0ef460e8eb1e/90f67c09-5169-4626-bfe8-14343f0d6cd5"
+storage_version_token = "1797249570749125"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "xQ04MIhYVyPBmUBxwYjaf"
+uri = "file://generated-artifacts/demo/2-fo-details.jpg"
+type = "image"
+title = "Step 1 (FO, phone): fill details"
+description = "FO picks city, shift, IC name and types the IC number. Only Pre-check is open; the rest unlock in order."
+logical_id = "d07cc4c4-2b9f-4b59-bc9d-521afc6861ce"
+content_hash = "sha256:c55138325fd802f8d23eb2b8a1b39bc9392395e9c58b49bee399754e64d7f752"
+size = 64588
+mtime_ms = 1797267872579
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/d07cc4c4-2b9f-4b59-bc9d-521afc6861ce/7e0fd247-b4f0-4e33-9069-2a7aed8fb93d"
+storage_version_token = "1797268075536053"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "NVsxcWYiqcpuuU2a8VJwF"
+uri = "file://generated-artifacts/demo/3-fo-file-chosen.jpg"
+type = "image"
+title = "Step 2 (FO): choose the video"
+description = "FO taps Pre-check, records or picks the video from the phone, then taps Upload for approval."
+logical_id = "4224dd0b-2652-4c25-9fe3-ae20cd675fae"
+content_hash = "sha256:4ce87146019c821064e1dc71f25839ab4ee4ac9e77fed47cdeda7fa96da5c7e5"
+size = 52182
+mtime_ms = 1797267874099
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/4224dd0b-2652-4c25-9fe3-ae20cd675fae/19edac88-04f9-4a54-8629-0aca5f6fbc55"
+storage_version_token = "1797268075904773"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "WIZpfsm9nKlxkyEwayC7m"
+uri = "file://generated-artifacts/demo/4-fo-sent.jpg"
+type = "image"
+title = "Step 3 (FO): sent"
+description = "Pre-check shows Sent, Pre-pack unlocks, and the status list says Waiting for review."
+logical_id = "b96b78a5-f380-4f1a-9eb2-3a0f24a9bb93"
+content_hash = "sha256:e514709b64df6e504dc17760e8efb348b62ffcb60f54c9b422c5ad3c464b8ee9"
+size = 63213
+mtime_ms = 1797267880255
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/b96b78a5-f380-4f1a-9eb2-3a0f24a9bb93/51c8be96-336a-496b-8753-c711254b27d1"
+storage_version_token = "1797268076251011"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "HkiWQyAimEDDl75FjGfjL"
+uri = "file://generated-artifacts/demo/6-qa-playing.jpg"
+type = "image"
+title = "Step 4 (QA, laptop): watch the video"
+description = "QA sees the upload in the Review queue and plays it right on the page."
+logical_id = "13a27067-6147-4936-b4c7-83a2f7e78e8e"
+content_hash = "sha256:8cfeafae218240a46eb58f1c727d357b7f95bc0ad2848309c5b236c07059d85e"
+size = 73974
+mtime_ms = 1797267886835
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/13a27067-6147-4936-b4c7-83a2f7e78e8e/b0c51357-c95c-462b-bdaa-99f3eaef0d09"
+storage_version_token = "1797268076621698"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "Nv1iYQ2ZxeUgaDdW3IkrT"
+uri = "file://generated-artifacts/demo/7-qa-correction.jpg"
+type = "image"
+title = "Step 5 (QA): approve or ask for a fix"
+description = "Approve & send to Drive files it in Google Drive and the Sheet. Request Correction shows quick reasons."
+logical_id = "084b64df-2347-4e66-b7b9-7afce6c60dbf"
+content_hash = "sha256:418bbc37cc873fdedc67df8b9ce61aaeedd708fa388d747563a18cedce3bcea4"
+size = 77658
+mtime_ms = 1797267887963
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/084b64df-2347-4e66-b7b9-7afce6c60dbf/fe04a5e3-3387-4f2a-b372-9135a24a3171"
+storage_version_token = "1797268077016334"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "gH2d-iydo96OGcChhGant"
+uri = "file://generated-artifacts/demo/8-qa-sent-back.jpg"
+type = "image"
+title = "Step 6 (QA): sent back"
+description = "The upload moves to Needs correction with the reason."
+logical_id = "b9ae0f61-27d5-47d3-b8ba-11069ddf29fe"
+content_hash = "sha256:c41e19e0e4ed533f512aa666d6866133c625391e28979fd38355c592f4347641"
+size = 65432
+mtime_ms = 1797267892243
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/b9ae0f61-27d5-47d3-b8ba-11069ddf29fe/f9fd7af9-a255-4cf9-940d-a0726e60f89c"
+storage_version_token = "1797268077384848"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "bQWjZF-hSdLx0XRbDt44z"
+uri = "file://generated-artifacts/demo/9-fo-sees-correction.jpg"
+type = "image"
+title = "Step 7 (FO): sees the reason"
+description = "FO sees Rejected with the reason, and Pre-check opens again to upload a new video."
+logical_id = "e3ad8c12-3d90-4b10-ab09-23f29c312ea9"
+content_hash = "sha256:b37bc9b78c63dcf179a58b52616b1b5321c8ece0f8f9a5088654523c6f8bb0c6"
+size = 51696
+mtime_ms = 1797268063715
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/e3ad8c12-3d90-4b10-ab09-23f29c312ea9/322339cc-1abf-4d3e-b4d9-c4873be94354"
+storage_version_token = "1797268077755752"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "0A6t6Grom6vIwMEJ5M1Sh"
+uri = "file://generated-artifacts/supervisors-and-qa.csv"
+type = "table"
+title = "Supervisors and QA – ready for People upload"
+description = "48 people (40 Supervisors, 8 QA, Bangalore, English) in the People upload format."
+logical_id = "cee68a40-3cec-47d4-9b2c-3b4fe8a98005"
+content_hash = "sha256:c9504d0f4edb372deebf5b56b792eacd38aee5861a2d032d592cbb5ef729a762"
+size = 3492
+mtime_ms = 1797270372167
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/cee68a40-3cec-47d4-9b2c-3b4fe8a98005/d255304c-f473-4bb4-bbaf-cfff8f9ff95b"
+storage_version_token = "1797270376137393"
+content_type = "text/csv"
+
+[[outputs]]
+id = "JMFNiPBdjpLiyabO11XK-"
+uri = "file://generated-artifacts/field-officers-part1.csv"
+type = "table"
+title = "Field Officers – part 1 of 2 (new only)"
+description = "183 new Production FOs for People → Add many."
+logical_id = "9c5a2fd9-c66a-47c6-acb7-439175420f87"
+content_hash = "sha256:de9d4a23cb24ed395aa1151858db67e5c8e2c93548803372048a9d0587939033"
+size = 16601
+mtime_ms = 1797271244863
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/9c5a2fd9-c66a-47c6-acb7-439175420f87/c819b0fd-8d46-4a06-915b-1591246ab49b"
+storage_version_token = "1797271248548565"
+content_type = "text/csv"
+
+[[outputs]]
+id = "hfHpmDRCYZSDqIbiDPWYv"
+uri = "file://generated-artifacts/field-officers-part2.csv"
+type = "table"
+title = "Field Officers – part 2 of 2 (new only)"
+description = "182 new Production FOs for People → Add many."
+logical_id = "49c087d0-342b-413b-bc11-c8960d0052a5"
+content_hash = "sha256:a48f9678a2d4da1356bfb388b7198eb8a333de152fcb0eefc539a19817d61743"
+size = 16831
+mtime_ms = 1797271244866
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/49c087d0-342b-413b-bc11-c8960d0052a5/e9367f8b-a9f6-44ae-88be-0b04c62dd220"
+storage_version_token = "1797271248959119"
+content_type = "text/csv"
+
+[[outputs]]
+id = "nsrI1-e1DLjbQD_S2y5Cs"
+uri = "file://generated-artifacts/people-fo-ids.jpg"
+type = "image"
+title = "People page with FO IDs"
+description = "Each FO shows its ID (FOBLR001, FOMUM001…) next to the name; search works on FO ID."
+logical_id = "1f181ffe-b14b-49ee-945c-533c593ccab9"
+content_hash = "sha256:6915d6dcd3392fc930727966e08cd73855d6dfc3d28f948c3eaa8169cde14832"
+size = 135191
+mtime_ms = 1797317851688
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/1f181ffe-b14b-49ee-945c-533c593ccab9/12cc24ef-5716-4058-b16a-ef9104da1b1c"
+storage_version_token = "1797317996610179"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "8oPDC7Da7Z_Iiuk4mSZKU"
+uri = "file://generated-artifacts/sup-quizzes.jpg"
+type = "image"
+title = "Supervisor corner: My quizzes"
+description = "Test copy, demo data (since removed)."
+logical_id = "86e58403-a808-4b98-ada0-3e13dcd2b46b"
+content_hash = "sha256:a6422c5e1ee42efe925ffc8b06cde46ffb214d68c1b4a8e52b65c777fc30351f"
+size = 45247
+mtime_ms = 1797319030232
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/86e58403-a808-4b98-ada0-3e13dcd2b46b/2d5d1700-b1c9-49bc-b2d6-44a14fbb1bc1"
+storage_version_token = "1797319064582251"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "6Luym3-4ELzlgBoQrAkF9"
+uri = "file://generated-artifacts/sup-leaderboard.jpg"
+type = "image"
+title = "Supervisor leaderboard"
+description = "Test copy, demo data (since removed)."
+logical_id = "0baf3783-dc9a-4bf4-87c8-f03d15b15589"
+content_hash = "sha256:26ef7f6dba6f975d04ce59cdd77921f03161cad87167cdfc5b7eeae02c8c70aa"
+size = 48753
+mtime_ms = 1797319032556
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/0baf3783-dc9a-4bf4-87c8-f03d15b15589/80470ed3-23df-4a29-bc5d-94e1947c76d4"
+storage_version_token = "1797319064953623"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "ob7dEfqhoW0kPq0ymWLyB"
+uri = "file://generated-artifacts/sup-documents.jpg"
+type = "image"
+title = "Supervisor-only documents"
+description = "Test copy, demo data (since removed)."
+logical_id = "2a403644-e51e-4d2f-a0b5-d0a887de6e34"
+content_hash = "sha256:1ae958b395c666dfa1049eccaaa178b7792b624438134a9aa09b13aa95af20d3"
+size = 59352
+mtime_ms = 1797319035001
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/2a403644-e51e-4d2f-a0b5-d0a887de6e34/07a1eabb-553e-4f8c-b9f0-6128ff663b38"
+storage_version_token = "1797319065306603"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "QyCs-g-YTykJLf7w-O7dt"
+uri = "file://generated-artifacts/sup-quiz-audience.jpg"
+type = "image"
+title = "New 'Supervisors' option when creating a quiz"
+description = "Test copy, demo data (since removed)."
+logical_id = "96634040-3862-47de-9050-8b1b6edac54d"
+content_hash = "sha256:65b2a9125063263bb1526ad1bf4d3044c268749b8b281b180ee6812fcbc13526"
+size = 66409
+mtime_ms = 1797319037944
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/96634040-3862-47de-9050-8b1b6edac54d/cb19c86a-f397-4e7b-9c8f-2adf90c5a7c8"
+storage_version_token = "1797319065709888"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "FVvKoWZJWGq6LETHt_jSJ"
+uri = "file://generated-artifacts/lib-add-folder.jpg"
+type = "image"
+title = "Add to library: new 'Add to a folder' tab"
+description = "Test copy of the app."
+logical_id = "faf360ec-b276-4e4a-9de4-9ec74e179425"
+content_hash = "sha256:c660628c594a537a9d234faa6581d89408352abaa0ad75e0bbc27c8dfed57828"
+size = 83472
+mtime_ms = 1797320872520
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/faf360ec-b276-4e4a-9de4-9ec74e179425/13043b15-6691-4c93-b910-ae0d09e14d6c"
+storage_version_token = "1797320882110713"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "miK3aMu8zafCuC9eIUrjH"
+uri = "file://artifacts/fo-guide-video/public/audio/bg_music.mp3"
+type = "audio"
+title = "Field Officer guide instrumental"
+description = "Generated music: Warm funky instrumental score for a practical field training film, 110 BPM, rounded bass, muted guitar, dry claps, mallets. Distinct crisp percussion onsets throughout with space bet…"
+logical_id = "02ec3091-b456-4ef6-9c6a-9e2dacdfb699"
+
+[[outputs]]
+id = "Pi3quiKOXk6Y9QiIAGHab"
+uri = "file://generated-artifacts/instawork-colours-preview.jpg"
+type = "image"
+title = "Instawork colours preview"
+description = "Current app vs Instawork logo colours: staff Overview, sign-in, FO phone home."
+logical_id = "b99a7f62-b509-4436-940c-01cdb19f43fa"
+content_hash = "sha256:73f204000488abce71b9665e8ec9f689db27abbc384f1549701b58ca78210d0f"
+size = 223948
+mtime_ms = 1797404476703
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/b99a7f62-b509-4436-940c-01cdb19f43fa/a02f10ff-4f1b-4fdd-a14a-90bb4e149519"
+storage_version_token = "1797404486953754"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "-vawV6Pc3jePNeKVhTB2P"
+uri = "file://generated-artifacts/supervisor-rig-media-preview.jpg"
+type = "image"
+title = "Supervisor view of Rig media (preview)"
+description = "View-only Rig media page: watch files, open Drive and Sheet; no Approve or Request Correction buttons."
+logical_id = "78296587-c0e6-4049-9b3b-4097d331daf3"
+content_hash = "sha256:3397f70a61a33f10623ae575309b7512ace7c6bfee35184d8dda9f4bb122a5f0"
+size = 114009
+mtime_ms = 1797422091425
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/78296587-c0e6-4049-9b3b-4097d331daf3/b5eb3068-9a09-4a7c-b97e-8c932b6cade4"
+storage_version_token = "1797422100729686"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "AHkr-iJGmToMEJVdwjF9j"
+uri = "file://generated-artifacts/rig-preview/rig-8to8-preview.jpg"
+type = "image"
+title = "Preview: 8 AM–8 AM rig day + penalty dashboard"
+description = "Left: FO upload screen with the rig day timer. Right: new Rig penalties dashboard for staff. Sample numbers."
+logical_id = "93fd5792-a4c1-45c0-abd4-7a3b57caba69"
+content_hash = "sha256:9d07bc9b4f1ddf536633c3654795a366b795748cc08f72e7ce181c4147e6aa6d"
+size = 149085
+mtime_ms = 1797480505140
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/93fd5792-a4c1-45c0-abd4-7a3b57caba69/f16622c9-3ef6-4c01-8a5f-aa86c344462d"
+storage_version_token = "1797480511786670"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "EbvjJRx99HUUEyuI_70wb"
+uri = "file://generated-artifacts/rig-preview/fo-upload-flow-preview.jpg"
+type = "image"
+title = "Preview: how FOs upload with the 8 AM rig day"
+description = "4 steps: fill details, fresh list at 8 AM, record or pick the video, sent and next item opens."
+logical_id = "2af40735-b155-46f3-8ebe-adbb28851eb1"
+content_hash = "sha256:33783e4491fa788fbb9ab76a5fa4cd85a066c7b4750cdac3e9ec3188fe741797"
+size = 146770
+mtime_ms = 1797480801548
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/2af40735-b155-46f3-8ebe-adbb28851eb1/7726a4c8-fddd-4b64-ac85-b0a079b21bb6"
+storage_version_token = "1797480808619117"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "bwZktABNcUFX_A7eSjHFP"
+uri = "file://generated-artifacts/rig-preview/built-penalties.jpg"
+type = "image"
+title = "Built: Rig penalties dashboard"
+description = "Test data, since deleted."
+logical_id = "db67d2b4-1238-49dc-9113-838845a60546"
+content_hash = "sha256:8cef8e946921dbdac008104905927806203d5b9d5e8304904b3be0e7e62c0012"
+size = 128451
+mtime_ms = 1797481344101
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/db67d2b4-1238-49dc-9113-838845a60546/8469fe8c-a98a-4944-ab0f-d95a2516ad99"
+storage_version_token = "1797481399982284"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "GPf3rHLIhzDE954Eu-hJO"
+uri = "file://generated-artifacts/rig-preview/built-fo.jpg"
+type = "image"
+title = "Built: FO upload screen with 8 AM rig day"
+description = "Test data, since deleted."
+logical_id = "5438ea42-79ae-459e-8b70-625997d07fae"
+content_hash = "sha256:ebcde6d613068c7735397b70c8deaf685bcde6a2cd23d7c74f49d92fa3cf4478"
+size = 109316
+mtime_ms = 1797481347881
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/5438ea42-79ae-459e-8b70-625997d07fae/89466b3f-39c7-4b0f-a7ec-8fce9c8e47a3"
+storage_version_token = "1797481400370764"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "BsaoaZ-NSUDOOIwepNH_w"
+uri = "file://generated-artifacts/rig-preview/google-card.jpg"
+type = "image"
+title = "New: Connect Google account card"
+description = "Staff Overview, admins only (viewers see status)."
+logical_id = "7c91c1a0-4739-4585-82a8-f02e659ffd80"
+content_hash = "sha256:3583aa6806dca671897f2e217806880e98b5c266f8f0c25563c69ea88babb285"
+size = 97434
+mtime_ms = 1797483713800
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/7c91c1a0-4739-4585-82a8-f02e659ffd80/c8aec0e4-cdb7-415e-a16c-7d6805e22deb"
+storage_version_token = "1797483747036717"
+content_type = "image/jpeg"
+
+[[outputs]]
+id = "m45MgJIwOPNhw_nI-VsHi"
+uri = "file://screenshots/my-rigs-mockup.jpg"
+type = "image"
+title = "My rigs today – mockup"
+description = "Left: list of the FO's rigs today. Right: one rig opened with each item's status."
+logical_id = "bbca6ee5-287c-491c-bd99-4df56f4d6596"
+content_hash = "sha256:29160d02dd64f3cde56627d0eca2683d90fb661b9a8476cccee7fce7c806bcda"
+size = 99292
+mtime_ms = 1797943497209
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:0aea5c68-e760-485a-b804-9509aa65d5df/bbca6ee5-287c-491c-bd99-4df56f4d6596/a5613026-b843-42b0-896c-502a251f73a3"
+storage_version_token = "1797943512758659"
+content_type = "image/jpeg"

@@ -1,0 +1,20 @@
+{
+  "name": "@workspace/scripts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "hello": "tsx ./src/hello.ts",
+    "check-api-codegen": "tsx ./src/check-api-codegen.ts",
+    "check:lib-types": "tsx ./src/check-lib-types-fresh.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "check:typecheck-coverage": "tsx ./src/check-typecheck-coverage.ts",
+    "check:typecheck-file-coverage": "tsx ./src/check-typecheck-file-coverage.ts",
+    "test": "tsx --test ./src/*.test.ts",
+    "check:test-coverage": "tsx ./src/check-test-coverage.ts"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "tsx": "catalog:"
+  }
+}

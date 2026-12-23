@@ -1,0 +1,2366 @@
+openapi: 3.1.0
+info:
+  # Do not change the title, if the title changes, the import paths will be broken
+  title: Api
+  version: 0.1.0
+  description: FO Training & OJT API
+servers:
+  - url: /api
+    description: Base API path
+tags:
+  - name: health
+  - name: auth
+  - name: users
+  - name: ojt
+  - name: quizzes
+  - name: updates
+  - name: library
+  - name: storage
+  - name: dashboard
+  - name: notifications
+  - name: rigMedia
+paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      tags: [health]
+      summary: Health check
+      responses:
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: The signed-in person, or null with a reason
+      responses:
+        "200":
+          description: Session state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MeResponse" }
+
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List all people (staff and FOs)
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/User" }
+    post:
+      operationId: createUser
+      tags: [users]
+      summary: Add a new hire or staff member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+
+  /users/bulk:
+    post:
+      operationId: createUsersBulk
+      tags: [users]
+      summary: Add many people at once (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BulkUserInput" }
+      responses:
+        "200":
+          description: Result for each row
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BulkUserResult" }
+
+  /users/bulk-update:
+    post:
+      operationId: updateUsersBulk
+      tags: [users]
+      summary: Change many existing people at once, matched by email (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BulkUserUpdateInput" }
+      responses:
+        "200":
+          description: Result for each row
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BulkUserUpdateResult" }
+
+  /users/{userId}:
+    get:
+      operationId: getUser
+      tags: [users]
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: User
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+    patch:
+      operationId: updateUser
+      tags: [users]
+      summary: Edit a person's details, email or role (admin only)
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+    delete:
+      operationId: deleteUser
+      tags: [users]
+      summary: Remove a person and their access (admin only)
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OkStatus" }
+
+  /users/{userId}/reset-password:
+    post:
+      operationId: resetUserPassword
+      tags: [users]
+      summary: Give a person a new temporary password (admin only). They must change it at next sign-in.
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordResetInput" }
+      responses:
+        "200":
+          description: The new temporary password (shown once)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TempPassword" }
+
+  /users/{userId}/stage:
+    post:
+      operationId: setUserStage
+      tags: [users]
+      summary: Move an FO to OJT or Production
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StageChange" }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+
+  /users/{userId}/hold:
+    post:
+      operationId: holdUser
+      tags: [users]
+      summary: Put an FO on hold with a reason
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HoldAction" }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+
+  /users/{userId}/release:
+    post:
+      operationId: releaseUser
+      tags: [users]
+      summary: Take an FO off hold / clear retraining
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActorRef" }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+
+  /ojt/checklist:
+    get:
+      operationId: getOjtChecklist
+      tags: [ojt]
+      summary: The five-day OJT checklist definition
+      responses:
+        "200":
+          description: Checklist
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/OjtDay" }
+    put:
+      operationId: saveOjtChecklist
+      tags: [ojt]
+      summary: Admin only - replace the five-day checklist. Sub-items keep their id; new ones get one. Days already scored keep the checklist they were scored on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items: { $ref: "#/components/schemas/OjtDayInput" }
+      responses:
+        "200":
+          description: Saved checklist
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/OjtDay" }
+
+  /users/{userId}/ojt:
+    get:
+      operationId: getOjtProgress
+      tags: [ojt]
+      summary: An FO's OJT progress across all five days, final quiz and certificate state
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Progress
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OjtProgress" }
+
+  /users/{userId}/ojt/days/{dayNumber}/checks:
+    put:
+      operationId: updateOjtDayChecks
+      tags: [ojt]
+      summary: Save which sub-checks are ticked for a day (only for unlocked, editable days)
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+        - { name: dayNumber, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DayChecksInput" }
+      responses:
+        "200":
+          description: Day progress
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OjtDayProgress" }
+
+  /users/{userId}/ojt/days/{dayNumber}/submit:
+    post:
+      operationId: submitOjtDay
+      tags: [ojt]
+      summary: Submit a fully ticked day for trainer review
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+        - { name: dayNumber, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Day progress
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OjtDayProgress" }
+
+  /users/{userId}/ojt/days/{dayNumber}/review:
+    post:
+      operationId: reviewOjtDay
+      tags: [ojt]
+      summary: Trainer approves or sends back a submitted day
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+        - { name: dayNumber, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DayReviewInput" }
+      responses:
+        "200":
+          description: Day progress
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OjtDayProgress" }
+
+  /users/{userId}/ojt/history:
+    get:
+      operationId: getOjtHistory
+      tags: [ojt]
+      summary: Timeline of submissions, approvals and redo requests for an FO
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/OjtEvent" }
+
+  /ojt/final-quiz:
+    get:
+      operationId: getOjtFinalQuiz
+      tags: [ojt]
+      summary: The final OJT quiz (answers hidden)
+      responses:
+        "200":
+          description: Quiz
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Quiz" }
+
+  /quizzes:
+    get:
+      operationId: listQuizzes
+      tags: [quizzes]
+      summary: List standalone quizzes, with per-user status when userId given
+      parameters:
+        - { name: userId, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200":
+          description: Quizzes
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/QuizSummary" }
+    post:
+      operationId: createQuiz
+      tags: [quizzes]
+      summary: Publish a standalone quiz (no update attached)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuizInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Quiz" }
+
+  /quizzes/{quizId}:
+    get:
+      operationId: getQuiz
+      tags: [quizzes]
+      parameters:
+        - { name: quizId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Quiz (answers hidden)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Quiz" }
+
+  /quizzes/{quizId}/versions:
+    get:
+      operationId: getQuizVersions
+      tags: [quizzes]
+      summary: Language versions of a quiz, with answers (staff only)
+      parameters:
+        - { name: quizId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Versions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuizVersionsDetail" }
+    put:
+      operationId: setQuizVersions
+      tags: [quizzes]
+      summary: Replace the language versions of a quiz (staff only)
+      parameters:
+        - { name: quizId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuizVersionsInput" }
+      responses:
+        "200":
+          description: Quiz (answers hidden)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Quiz" }
+
+  /quizzes/{quizId}/attempts:
+    post:
+      operationId: submitQuizAttempt
+      tags: [quizzes]
+      summary: Submit answers; returns score, pass/fail, wrong answers, and certificate when the final OJT quiz is passed
+      parameters:
+        - { name: quizId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QuizAttemptInput" }
+      responses:
+        "200":
+          description: Result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuizResult" }
+
+  /users/{userId}/attempts:
+    get:
+      operationId: listUserAttempts
+      tags: [quizzes]
+      summary: An FO's quiz history
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Attempts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/QuizAttempt" }
+
+  /users/{userId}/certificate:
+    get:
+      operationId: getUserCertificate
+      tags: [ojt]
+      summary: The FO's OJT completion certificate (404 if not earned)
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Certificate
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Certificate" }
+        "404":
+          description: Not earned yet
+
+  /certificates:
+    get:
+      operationId: listCertificates
+      tags: [ojt]
+      summary: All issued certificates
+      responses:
+        "200":
+          description: Certificates
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Certificate" }
+
+  /updates:
+    get:
+      operationId: listUpdates
+      tags: [updates]
+      summary: List published updates; when userId given, include that FO's status and deadline
+      parameters:
+        - { name: userId, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200":
+          description: Updates
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Update" }
+    post:
+      operationId: createUpdate
+      tags: [updates]
+      summary: Publish an update with a quiz
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Update" }
+
+  /updates/{updateId}/versions:
+    get:
+      operationId: getUpdateVersions
+      tags: [updates]
+      summary: Language versions of an update and its quiz, with answers (staff only)
+      parameters:
+        - { name: updateId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Versions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UpdateVersionsDetail" }
+    put:
+      operationId: setUpdateVersions
+      tags: [updates]
+      summary: Replace the language versions of an update and its quiz (staff only)
+      parameters:
+        - { name: updateId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateVersionsInput" }
+      responses:
+        "200":
+          description: Update
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Update" }
+
+  /users/{userId}/updates/{updateId}:
+    get:
+      operationId: getUserUpdate
+      tags: [updates]
+      summary: A single update with this FO's status
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer } }
+        - { name: updateId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Update
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Update" }
+
+  /updates/{updateId}/open:
+    post:
+      operationId: openUpdate
+      tags: [updates]
+      summary: Record that the FO opened the update
+      parameters:
+        - { name: updateId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserRef" }
+      responses:
+        "200":
+          description: Update with status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Update" }
+
+  /updates/{updateId}/acknowledge:
+    post:
+      operationId: acknowledgeUpdate
+      tags: [updates]
+      summary: Acknowledge an opened update (quiz follows)
+      parameters:
+        - { name: updateId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserRef" }
+      responses:
+        "200":
+          description: Update with status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Update" }
+
+  /updates/stats:
+    get:
+      operationId: getUpdateStats
+      tags: [updates]
+      summary: Per-update funnel - assigned, opened, acknowledged, passed, failed, overdue
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/UpdateStats" }
+
+  /updates/{updateId}/recipients:
+    get:
+      operationId: getUpdateRecipients
+      tags: [updates]
+      summary: Staff only - every FO the update was sent to, with their progress
+      parameters:
+        - { name: updateId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Recipients
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/UpdateRecipient" }
+
+  /library:
+    get:
+      operationId: listLibraryItems
+      tags: [library]
+      parameters:
+        - { name: search, in: query, required: false, schema: { type: string } }
+        - { name: topic, in: query, required: false, schema: { type: string } }
+      responses:
+        "200":
+          description: Items
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LibraryItem" }
+    post:
+      operationId: createLibraryItem
+      tags: [library]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LibraryItemInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryItem" }
+
+  /library/upload:
+    post:
+      operationId: createLibraryUploads
+      tags: [library]
+      summary: Save uploaded files (one or many, optionally from folders) as library items
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LibraryUploadInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LibraryItem" }
+
+  /library/{itemId}:
+    delete:
+      operationId: deleteLibraryItem
+      tags: [library]
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OkStatus" }
+
+  /rig-media/config:
+    get:
+      operationId: getRigMediaConfig
+      tags: [rigMedia]
+      summary: Cities, IC names, media items and file limits for rig media
+      responses:
+        "200":
+          description: Config
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RigMediaConfig" }
+
+  /rig-media/upload-url:
+    post:
+      operationId: requestRigMediaUploadUrl
+      tags: [rigMedia]
+      summary: One-time upload URL for a rig media file (Production FOs)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RigMediaUploadUrlRequest" }
+      responses:
+        "200":
+          description: Presigned upload URL
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadUrlResponse" }
+
+  /rig-media/status:
+    get:
+      operationId: getRigMediaStatus
+      tags: [rigMedia]
+      summary: This rig day's uploads for one rig IC (Production FOs); rig day = 9 AM to 9 AM
+      parameters:
+        - { name: city, in: query, required: true, schema: { type: string } }
+        - { name: shift, in: query, required: true, schema: { $ref: "#/components/schemas/RigShift" } }
+        - { name: icNumber, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Uploads, newest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RigMediaStatus" }
+
+  /rig-media/mine:
+    get:
+      operationId: getMyRigs
+      tags: [rigMedia]
+      summary: "Rig ICs the signed-in Production FO uploaded for in the current rig day, with every upload for each"
+      responses:
+        "200":
+          description: My rigs today, most recent first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MyRigs" }
+
+  /google-connection:
+    get:
+      operationId: getGoogleConnection
+      tags: [googleConnection]
+      summary: "The Google work account used for Gmail, Drive and Sheets (admins and viewers)"
+      responses:
+        "200":
+          description: Connection status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoogleConnection" }
+    delete:
+      operationId: deleteGoogleConnection
+      tags: [googleConnection]
+      summary: "Disconnect the Google account (admins); the app falls back to the Replit connections"
+      responses:
+        "200":
+          description: Disconnected
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoogleConnection" }
+
+  /google-connection/test:
+    post:
+      operationId: testGoogleConnection
+      tags: [googleConnection]
+      summary: "Send a test email to the admin and check Drive and the Sheet (admins)"
+      responses:
+        "200":
+          description: Result per service
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoogleConnectionTest" }
+
+  /rig-media/penalties:
+    get:
+      operationId: getRigPenalties
+      tags: [rigMedia]
+      summary: Missing-item penalties per IC per rig day (admins and viewers)
+      parameters:
+        - { name: from, in: query, required: false, description: "First rig day (YYYY-MM-DD)", schema: { type: string } }
+        - { name: to, in: query, required: false, description: "Last rig day (YYYY-MM-DD)", schema: { type: string } }
+        - { name: city, in: query, required: false, schema: { type: string } }
+        - { name: search, in: query, required: false, description: "IC number, IC name or FO name", schema: { type: string } }
+      responses:
+        "200":
+          description: Totals, per FO and per IC rig day
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RigPenalties" }
+
+  /rig-media:
+    get:
+      operationId: listRigMedia
+      tags: [rigMedia]
+      summary: Rig media uploads to review (QA and admins)
+      parameters:
+        - { name: city, in: query, required: false, schema: { type: string } }
+        - { name: status, in: query, required: false, schema: { type: string, enum: [pending, approved, rejected, all] } }
+        - { name: date, in: query, required: false, schema: { type: string } }
+        - { name: search, in: query, required: false, schema: { type: string } }
+        - { name: icName, in: query, required: false, description: Only uploads with this IC name, schema: { type: string } }
+      responses:
+        "200":
+          description: Uploads and counts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RigMediaList" }
+    post:
+      operationId: createRigMedia
+      tags: [rigMedia]
+      summary: Send an uploaded rig media file for approval (Production FOs)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RigMediaInput" }
+      responses:
+        "201":
+          description: The new upload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RigMediaItem" }
+
+  /rig-media/{itemId}/approve:
+    post:
+      operationId: approveRigMedia
+      tags: [rigMedia]
+      summary: Approve an upload; the file is saved to Google Drive in the background
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: The upload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RigMediaItem" }
+
+  /rig-media/{itemId}/reject:
+    post:
+      operationId: rejectRigMedia
+      tags: [rigMedia]
+      summary: Reject an upload with a reason the FO sees
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RigMediaRejectInput" }
+      responses:
+        "200":
+          description: The upload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RigMediaItem" }
+
+  /storage/uploads/request-url:
+    post:
+      operationId: requestUploadUrl
+      tags: [storage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadUrlRequest" }
+      responses:
+        "200":
+          description: Presigned upload URL
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadUrlResponse" }
+
+  /library/{itemId}/versions:
+    post:
+      operationId: addLibraryVersion
+      tags: [library]
+      summary: Add or replace a language version of a library item (staff only)
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LibraryVersionInput" }
+      responses:
+        "201":
+          description: The new version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryVersion" }
+
+  /library/{itemId}/acknowledge:
+    post:
+      operationId: acknowledgeLibraryItem
+      tags: [library]
+      summary: The signed-in FO confirms they read the item (FOs only)
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OkStatus" }
+
+  /overdue:
+    get:
+      operationId: listOverdue
+      tags: [notifications]
+      summary: Items whose 72 hours are up, with FOs who haven't finished them (staff only)
+      responses:
+        "200":
+          description: Overdue items
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/OverdueItem" }
+
+  /notifications:
+    get:
+      operationId: listNotifications
+      tags: [notifications]
+      summary: Recent emails the app sent (staff only)
+      responses:
+        "200":
+          description: Email log
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/NotificationLog" }
+
+  /library/topics:
+    get:
+      operationId: listLibraryTopics
+      tags: [library]
+      responses:
+        "200":
+          description: Topics with counts
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TopicCount" }
+
+  /dashboard/ojt-overview:
+    get:
+      operationId: getOjtOverview
+      tags: [dashboard]
+      summary: Totals and per-FO OJT summaries for trainers/admins
+      responses:
+        "200":
+          description: Overview
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OjtOverview" }
+
+  /dashboard/review-queue:
+    get:
+      operationId: getReviewQueue
+      tags: [dashboard]
+      summary: OJT days waiting for trainer review
+      responses:
+        "200":
+          description: Queue
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ReviewQueueItem" }
+
+  /dashboard/ojt-leaderboard:
+    get:
+      operationId: getOjtLeaderboard
+      tags: [dashboard]
+      summary: OJT leaderboard ranked by days approved, then fewest redos
+      responses:
+        "200":
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/LeaderboardEntry" }
+
+  /dashboard/supervisor-leaderboard:
+    get:
+      operationId: getSupervisorLeaderboard
+      tags: [dashboard]
+      summary: Supervisors ranked on supervisor quizzes (passed, then average best score)
+      responses:
+        "200":
+          description: Leaderboard
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SupervisorLeaderboardEntry" }
+
+  /dashboard/production-overview:
+    get:
+      operationId: getProductionOverview
+      tags: [dashboard]
+      summary: Production KPIs, per-quiz results and leaderboard (Production FOs only)
+      responses:
+        "200":
+          description: Production overview
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductionOverview" }
+
+  /activity:
+    get:
+      operationId: listActivity
+      tags: [dashboard]
+      summary: Recent audit log (who approved, moved, published what)
+      responses:
+        "200":
+          description: Audit entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ActivityEntry" }
+
+components:
+  schemas:
+    RigShift:
+      type: string
+      enum: [day, night]
+
+    RigMediaStatusValue:
+      type: string
+      enum: [pending, saving, approved, rejected]
+
+    RigMediaType:
+      type: object
+      required: [key, label, kind]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        kind: { type: string, enum: [video, photo] }
+
+    RigCity:
+      type: object
+      required: [name, driveFolderUrl]
+      properties:
+        name: { type: string }
+        driveFolderUrl: { type: string }
+
+    RigMediaConfig:
+      type: object
+      required: [cities, driveRootUrl, bangaloreIcNames, icNames, mediaTypes, maxVideoBytes, maxPhotoBytes, sheetUrl, defaultCity]
+      properties:
+        cities: { type: array, items: { $ref: "#/components/schemas/RigCity" } }
+        driveRootUrl: { type: string, description: The Drive folder holding every city folder }
+        bangaloreIcNames: { type: array, items: { type: string } }
+        icNames:
+          type: object
+          description: IC names to suggest per city (Bangalore = fixed list; other cities = names used before)
+          additionalProperties: { type: array, items: { type: string } }
+        mediaTypes: { type: array, items: { $ref: "#/components/schemas/RigMediaType" } }
+        maxVideoBytes: { type: integer }
+        maxPhotoBytes: { type: integer }
+        sheetUrl: { type: string }
+        defaultCity: { type: [string, "null"] }
+
+    RigMediaUploadUrlRequest:
+      type: object
+      required: [mediaType, name, size, contentType]
+      properties:
+        mediaType: { type: string }
+        name: { type: string, minLength: 1 }
+        size: { type: integer, minimum: 1 }
+        contentType: { type: string }
+
+    RigMediaInput:
+      type: object
+      required: [city, shift, icNumber, mediaType, objectPath, fileName, contentType]
+      properties:
+        city: { type: string }
+        shift: { $ref: "#/components/schemas/RigShift" }
+        icNumber: { type: string }
+        icName: { type: [string, "null"] }
+        mediaType: { type: string }
+        objectPath: { type: string }
+        fileName: { type: string, minLength: 1 }
+        contentType: { type: string }
+
+    RigMediaRejectInput:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1 }
+
+    RigMediaItem:
+      type: object
+      required: [id, foName, city, shift, icNumber, icName, mediaType, mediaLabel, kind, dateFolder, fileName, contentType, fileSize, status, reviewNote, reviewedByName, reviewedAt, driveLink, driveError, hasFile, createdAt]
+      properties:
+        id: { type: integer }
+        foName: { type: string }
+        city: { type: string }
+        shift: { $ref: "#/components/schemas/RigShift" }
+        icNumber: { type: string }
+        icName: { type: [string, "null"] }
+        mediaType: { type: string }
+        mediaLabel: { type: string }
+        kind: { type: string, enum: [video, photo] }
+        dateFolder: { type: string }
+        fileName: { type: string }
+        contentType: { type: string }
+        fileSize: { type: integer }
+        status: { $ref: "#/components/schemas/RigMediaStatusValue" }
+        reviewNote: { type: [string, "null"] }
+        reviewedByName: { type: [string, "null"] }
+        reviewedAt: { type: [string, "null"], format: date-time }
+        driveLink: { type: [string, "null"] }
+        driveError: { type: [string, "null"] }
+        hasFile: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    RigMediaStatus:
+      type: object
+      required: [icNumber, items, rigDay, closesAt, penaltyPerItem, previous]
+      properties:
+        icNumber: { type: string }
+        items: { type: array, items: { $ref: "#/components/schemas/RigMediaItem" } }
+        rigDay: { type: string, description: "Current rig day (9 AM to 9 AM), YYYY-MM-DD" }
+        closesAt: { type: string, format: date-time }
+        penaltyPerItem: { type: integer }
+        previous:
+          oneOf:
+            - { $ref: "#/components/schemas/RigDayResult" }
+            - { type: "null" }
+
+    MyRigs:
+      type: object
+      required: [rigDay, rigs]
+      properties:
+        rigDay: { type: string }
+        rigs:
+          type: array
+          items:
+            type: object
+            required: [city, icNumber, icName, shift, lastAt, items]
+            properties:
+              city: { type: string }
+              icNumber: { type: string }
+              icName: { type: [string, "null"] }
+              shift: { $ref: "#/components/schemas/RigShift" }
+              lastAt: { type: string, format: date-time }
+              items: { type: array, items: { $ref: "#/components/schemas/RigMediaItem" } }
+
+    RigDayResult:
+      type: object
+      required: [rigDay, sent, missing, penalty]
+      properties:
+        rigDay: { type: string }
+        sent: { type: integer }
+        missing: { type: array, items: { type: string } }
+        penalty: { type: integer }
+
+    RigPenaltyDay:
+      type: object
+      required: [rigDay, city, icNumber, icName, foName, foCode, sent, missing, penalty, open]
+      properties:
+        rigDay: { type: string }
+        city: { type: string }
+        icNumber: { type: string }
+        icName: { type: [string, "null"] }
+        foName: { type: string }
+        foCode: { type: [string, "null"] }
+        sent: { type: integer }
+        missing: { type: array, items: { type: string } }
+        penalty: { type: integer }
+        open: { type: boolean, description: "Rig day not finished yet (no penalty yet)" }
+
+    RigPenaltyFo:
+      type: object
+      required: [foName, foCode, city, rigDays, incomplete, missingItems, penalty]
+      properties:
+        foName: { type: string }
+        foCode: { type: [string, "null"] }
+        city: { type: string }
+        rigDays: { type: integer }
+        incomplete: { type: integer }
+        missingItems: { type: integer }
+        penalty: { type: integer }
+
+    GoogleConnection:
+      type: object
+      required: [keysSet, connected, email, connectedAt, connectedByName, lastError, robotEmail]
+      properties:
+        keysSet: { type: boolean, description: "The app's own Google keys are set" }
+        connected: { type: boolean }
+        email: { type: string, nullable: true }
+        connectedAt: { type: string, nullable: true }
+        connectedByName: { type: string, nullable: true }
+        lastError: { type: string, nullable: true }
+        robotEmail: { type: string, nullable: true, description: "Service account email used for Drive and Sheets when set" }
+
+    GoogleConnectionTest:
+      type: object
+      required: [gmail, drive, sheets]
+      properties:
+        gmail: { $ref: "#/components/schemas/GoogleServiceCheck" }
+        drive: { $ref: "#/components/schemas/GoogleServiceCheck" }
+        sheets: { $ref: "#/components/schemas/GoogleServiceCheck" }
+
+    GoogleServiceCheck:
+      type: object
+      required: [ok, message]
+      properties:
+        ok: { type: boolean }
+        message: { type: string }
+
+    RigPenalties:
+      type: object
+      required: [from, to, startDay, penaltyPerItem, totals, byFo, days]
+      properties:
+        from: { type: string }
+        to: { type: string }
+        startDay: { type: string }
+        penaltyPerItem: { type: integer }
+        totals:
+          type: object
+          required: [icsStarted, icsComplete, missingItems, penalty]
+          properties:
+            icsStarted: { type: integer }
+            icsComplete: { type: integer }
+            missingItems: { type: integer }
+            penalty: { type: integer }
+        byFo: { type: array, items: { $ref: "#/components/schemas/RigPenaltyFo" } }
+        days: { type: array, items: { $ref: "#/components/schemas/RigPenaltyDay" } }
+
+    RigMediaCounts:
+      type: object
+      required: [pending, approved, rejected, all, icsDone, icsTotal]
+      properties:
+        pending: { type: integer }
+        approved: { type: integer }
+        rejected: { type: integer }
+        all: { type: integer }
+        icsDone: { type: integer }
+        icsTotal: { type: integer }
+
+    RigMediaList:
+      type: object
+      required: [items, counts]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/RigMediaItem" } }
+        counts: { $ref: "#/components/schemas/RigMediaCounts" }
+
+    HealthStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          description: '"ok", or "degraded" when the database schema is out of date or could not be checked'
+        databaseSchema:
+          $ref: "#/components/schemas/DatabaseSchemaStatus"
+      required:
+        - status
+        - databaseSchema
+
+    OkStatus:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+
+    DatabaseSchemaStatus:
+      type: object
+      description: Startup comparison of the database against the code's schema (read-only).
+      properties:
+        state:
+          type: string
+          enum: [pending, ok, out_of_date, check_failed]
+        missingTables:
+          type: array
+          items: { type: string }
+        missingColumns:
+          type: array
+          items: { type: string }
+          description: '"table.column" entries missing from tables that exist'
+      required:
+        - state
+
+    Role:
+      type: string
+      enum: [admin, supervisor, trainer, qa, viewer, fo]
+    Stage:
+      type: string
+      enum: [ojt, production]
+    FoStatus:
+      type: string
+      enum: [active, retraining, on_hold]
+    Language:
+      type: string
+      enum: [en, hi, kn, te, mr]
+
+    Audience:
+      description: Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.
+      type: object
+      required: [all, userIds, icIds, cities]
+      properties:
+        all: { type: boolean }
+        userIds: { type: array, items: { type: integer } }
+        icIds: { type: array, items: { type: integer } }
+        cities: { type: array, items: { type: string } }
+        stage:
+          description: When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.
+          oneOf:
+            - $ref: "#/components/schemas/Stage"
+            - type: "null"
+        supervisors: { type: boolean, description: "Quiz for supervisors only (every supervisor; FOs never see it)" }
+
+    VersionLanguage:
+      description: Languages a content version can be in (English is the main version)
+      type: string
+      enum: [hi, kn, te, mr]
+
+    User:
+      type: object
+      required: [id, name, role, city, language, status, createdAt]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: ["string", "null"] }
+        lastSignInAt: { type: ["string", "null"], format: date-time }
+        lastActiveAt: { type: ["string", "null"], format: date-time, description: "Last time the person used the app (Last login)" }
+        mobile: { type: ["string", "null"] }
+        city: { type: string }
+        language: { $ref: "#/components/schemas/Language" }
+        role: { $ref: "#/components/schemas/Role" }
+        stage:
+          oneOf:
+            - $ref: "#/components/schemas/Stage"
+            - type: "null"
+        status: { $ref: "#/components/schemas/FoStatus" }
+        holdReason: { type: ["string", "null"] }
+        heldByName: { type: ["string", "null"] }
+        heldAt: { type: ["string", "null"], format: date-time }
+        shadowingFoName: { type: ["string", "null"] }
+        icId:
+          description: The FO's in-charge (a supervisor or trainer)
+          type: ["integer", "null"]
+        mustChangePassword: { type: boolean, description: "Must choose a new password before using the app" }
+        hasPassword: { type: boolean, description: "Whether a password is set (people list only)" }
+        tempPassword: { type: string, description: "Temporary password, returned once when the person is created" }
+        passwordEmailed: { type: boolean, description: "Whether the temporary password was emailed (on create)" }
+        passwordEmailError: { type: ["string", "null"] }
+        ojtCompletedAt: { type: ["string", "null"], format: date-time }
+        productionMovedAt: { type: ["string", "null"], format: date-time }
+        productionMovedByName: { type: ["string", "null"] }
+        foCode: { type: ["string", "null"], description: "FO ID like FOBLR001 (FOs only), given automatically" }
+        createdAt: { type: string, format: date-time }
+
+    PasswordResetInput:
+      type: object
+      required: [sendEmail]
+      properties:
+        sendEmail: { type: boolean, description: "Also email the temporary password to the person" }
+
+    TempPassword:
+      type: object
+      required: [password, emailed]
+      properties:
+        password: { type: string }
+        emailed: { type: boolean }
+        emailError: { type: ["string", "null"] }
+
+    UserInput:
+      type: object
+      required: [name, email, city, language, role, actorId]
+      properties:
+        sendPasswordEmail: { type: boolean, description: "Email the temporary password to the new person" }
+        name: { type: string, minLength: 1 }
+        email: { type: string, format: email }
+        mobile: { type: string }
+        city: { type: string, minLength: 1 }
+        language: { $ref: "#/components/schemas/Language" }
+        role: { $ref: "#/components/schemas/Role" }
+        stage: { $ref: "#/components/schemas/Stage" }
+        shadowingFoName: { type: string }
+        icId: { type: ["integer", "null"], description: "FO's in-charge (supervisor or trainer)" }
+        actorId: { type: integer }
+
+    BulkUserRow:
+      type: object
+      required: [name, email, city, language, role]
+      properties:
+        name: { type: string }
+        email: { type: string }
+        mobile: { type: string }
+        city: { type: string }
+        language: { $ref: "#/components/schemas/Language" }
+        role: { $ref: "#/components/schemas/Role" }
+        stage: { $ref: "#/components/schemas/Stage" }
+        shadowingFoName: { type: string }
+        icId: { type: ["integer", "null"], description: "FO's in-charge (supervisor or trainer)" }
+
+    BulkUserInput:
+      type: object
+      required: [people]
+      properties:
+        sendPasswordEmail: { type: boolean, description: "Email each new person their temporary password (sent in the background)" }
+        people:
+          type: array
+          minItems: 1
+          maxItems: 300
+          items: { $ref: "#/components/schemas/BulkUserRow" }
+
+    BulkUserFailure:
+      type: object
+      required: [row, email, error]
+      properties:
+        row: { type: integer, description: "1-based row number" }
+        email: { type: string }
+        error: { type: string }
+
+    BulkUserResult:
+      type: object
+      required: [created, failed]
+      properties:
+        created:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
+        failed:
+          type: array
+          items: { $ref: "#/components/schemas/BulkUserFailure" }
+
+    BulkUserUpdateRow:
+      type: object
+      required: [email]
+      description: Only the fields sent are changed. Role and email cannot be changed here.
+      properties:
+        email: { type: string, description: "Finds the person (not changed)" }
+        name: { type: string }
+        mobile: { type: string, description: "Empty clears the mobile" }
+        city: { type: string }
+        language: { $ref: "#/components/schemas/Language" }
+        stage: { $ref: "#/components/schemas/Stage" }
+        icId: { type: ["integer", "null"], description: "FO's in-charge (supervisor or trainer); null removes the IC" }
+
+    BulkUserUpdateInput:
+      type: object
+      required: [people]
+      properties:
+        people:
+          type: array
+          minItems: 1
+          maxItems: 300
+          items: { $ref: "#/components/schemas/BulkUserUpdateRow" }
+
+    BulkUserUpdateResult:
+      type: object
+      required: [updated, failed]
+      properties:
+        updated:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
+        failed:
+          type: array
+          items: { $ref: "#/components/schemas/BulkUserFailure" }
+
+    UserUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        email: { type: string, format: email }
+        mobile: { type: string }
+        city: { type: string, minLength: 1 }
+        language: { $ref: "#/components/schemas/Language" }
+        role: { $ref: "#/components/schemas/Role" }
+        shadowingFoName: { type: string }
+        icId: { type: ["integer", "null"], description: "FO's in-charge (supervisor or trainer); null to clear" }
+
+    MeResponse:
+      type: object
+      required: [user]
+      properties:
+        user:
+          oneOf:
+            - $ref: "#/components/schemas/User"
+            - type: "null"
+
+    StageChange:
+      type: object
+      required: [stage, actorId]
+      properties:
+        stage: { $ref: "#/components/schemas/Stage" }
+        actorId: { type: integer }
+
+    HoldAction:
+      type: object
+      required: [actorId, reason]
+      properties:
+        actorId: { type: integer }
+        reason: { type: string, minLength: 1 }
+
+    ActorRef:
+      type: object
+      required: [actorId]
+      properties:
+        actorId: { type: integer }
+
+    UserRef:
+      type: object
+      required: [userId]
+      properties:
+        userId: { type: integer }
+
+    OjtItem:
+      type: object
+      required: [title, subchecks, subcheckIds]
+      properties:
+        title: { type: string }
+        subchecks:
+          type: array
+          items: { type: string }
+        subcheckIds:
+          description: Stable id of each sub-check (same order as subchecks); used in checked and scores
+          type: array
+          items: { type: string }
+
+    OjtDayInput:
+      type: object
+      required: [dayNumber, title, items]
+      properties:
+        dayNumber: { type: integer }
+        title: { type: string }
+        items:
+          type: array
+          items:
+            type: object
+            required: [title, subchecks]
+            properties:
+              title: { type: string }
+              subchecks:
+                type: array
+                items:
+                  type: object
+                  required: [text]
+                  properties:
+                    id: { type: string, description: "Existing sub-check id; leave out for a new one" }
+                    text: { type: string }
+
+    OjtResult:
+      type: string
+      enum: [pass, retraining, fail]
+
+    OjtScorecard:
+      type: object
+      required: [averagePercent, result, scoredDays]
+      properties:
+        averagePercent: { type: ["number", "null"], description: "Average of the scored days' percentages" }
+        result:
+          description: Set once all five days are approved and scored. pass = 90%+, retraining = 80-89%, fail = below 80%
+          oneOf:
+            - $ref: "#/components/schemas/OjtResult"
+            - type: "null"
+        scoredDays: { type: integer }
+
+    OjtPastAttempt:
+      type: object
+      required: [id, attemptNumber, averagePercent, result, days, createdAt]
+      properties:
+        id: { type: integer }
+        attemptNumber: { type: integer }
+        averagePercent: { type: number }
+        result: { $ref: "#/components/schemas/OjtResult" }
+        createdAt: { type: string, format: date-time }
+        days:
+          type: array
+          items:
+            type: object
+            required: [dayNumber, title, percent]
+            properties:
+              dayNumber: { type: integer }
+              title: { type: string }
+              percent: { type: ["number", "null"] }
+
+    OjtDay:
+      type: object
+      required: [dayNumber, title, items]
+      properties:
+        dayNumber: { type: integer }
+        title: { type: string }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OjtItem" }
+
+    DayStatus:
+      type: string
+      enum: [locked, in_progress, submitted, approved, needs_redo]
+
+    OjtDayProgress:
+      type: object
+      required: [dayNumber, title, status, checked, totalChecks, redoCount, items]
+      properties:
+        dayNumber: { type: integer }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/DayStatus" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OjtItem" }
+        checked:
+          description: Ids of ticked sub-checks (see OjtItem.subcheckIds)
+          type: array
+          items: { type: string }
+        totalChecks: { type: integer }
+        scores:
+          description: Trainer's score (0-2) per sub-check id, once the day is scored
+          type: ["object", "null"]
+          additionalProperties: { type: integer }
+        score: { type: ["integer", "null"] }
+        maxScore: { type: ["integer", "null"] }
+        percent: { type: ["number", "null"], description: "score / maxScore * 100; null when not scored" }
+        redoCount: { type: integer }
+        comment: { type: ["string", "null"] }
+        submittedAt: { type: ["string", "null"], format: date-time }
+        reviewedAt: { type: ["string", "null"], format: date-time }
+        reviewerName: { type: ["string", "null"] }
+
+    OjtProgress:
+      type: object
+      required: [userId, days, approvedCount, currentDay, ojtComplete, finalQuizUnlocked, finalQuizPassed, scorecard, readyForProduction, pastAttempts]
+      properties:
+        userId: { type: integer }
+        days:
+          type: array
+          items: { $ref: "#/components/schemas/OjtDayProgress" }
+        approvedCount: { type: integer }
+        currentDay:
+          description: Lowest day not yet approved (6 when all approved)
+          type: integer
+        ojtComplete: { type: boolean }
+        finalQuizUnlocked: { type: boolean }
+        finalQuizPassed: { type: boolean }
+        finalQuizId: { type: integer }
+        bestFinalScore: { type: ["integer", "null"] }
+        scorecard: { $ref: "#/components/schemas/OjtScorecard" }
+        readyForProduction: { type: boolean, description: "All days approved, average 90%+ (or no scored days), final quiz passed, still in OJT" }
+        pastAttempts:
+          type: array
+          items: { $ref: "#/components/schemas/OjtPastAttempt" }
+        certificate:
+          oneOf:
+            - $ref: "#/components/schemas/Certificate"
+            - type: "null"
+
+    DayChecksInput:
+      type: object
+      required: [checked]
+      properties:
+        checked:
+          type: array
+          items: { type: string }
+
+    DayReviewInput:
+      type: object
+      required: [actorId, decision]
+      properties:
+        actorId: { type: integer }
+        decision:
+          type: string
+          enum: [approved, needs_redo]
+        comment: { type: string }
+        scores:
+          description: Required when approving - a 0, 1 or 2 for every sub-check id of the day
+          type: object
+          additionalProperties: { type: integer, minimum: 0, maximum: 2 }
+
+    OjtEvent:
+      type: object
+      required: [id, dayNumber, action, actorName, createdAt]
+      properties:
+        id: { type: integer }
+        dayNumber: { type: integer }
+        action:
+          type: string
+          enum: [submitted, approved, needs_redo, restarted]
+        comment: { type: ["string", "null"] }
+        actorName: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    QuizKind:
+      type: string
+      enum: [ojt_final, update, standalone]
+
+    QuizQuestion:
+      type: object
+      required: [question, options]
+      properties:
+        question: { type: string }
+        options:
+          type: array
+          items: { type: string }
+
+    QuizQuestionInput:
+      type: object
+      required: [question, options, correctIndex]
+      properties:
+        question: { type: string, minLength: 1 }
+        options:
+          type: array
+          minItems: 2
+          items: { type: string }
+        correctIndex: { type: integer }
+
+    Quiz:
+      type: object
+      required: [id, title, kind, passMark, allowRetake, questions, createdAt]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        description: { type: ["string", "null"] }
+        kind: { $ref: "#/components/schemas/QuizKind" }
+        passMark:
+          description: Percentage required to pass
+          type: integer
+        allowRetake: { type: boolean }
+        updateId: { type: ["integer", "null"] }
+        questions:
+          type: array
+          items: { $ref: "#/components/schemas/QuizQuestion" }
+        versions:
+          type: array
+          description: Other-language versions (English is the main one above)
+          items: { $ref: "#/components/schemas/QuizVersion" }
+        audience: { $ref: "#/components/schemas/Audience" }
+        recipientIds:
+          description: The FOs it was sent to (staff only; null = every FO)
+          type: ["array", "null"]
+          items: { type: integer }
+        createdAt: { type: string, format: date-time }
+
+    QuizVersion:
+      type: object
+      required: [language, title, questions]
+      properties:
+        language: { $ref: "#/components/schemas/VersionLanguage" }
+        title: { type: string }
+        description: { type: ["string", "null"] }
+        questions:
+          type: array
+          items: { $ref: "#/components/schemas/QuizQuestion" }
+
+    QuizVersionInput:
+      type: object
+      required: [language, title, questions]
+      properties:
+        language: { $ref: "#/components/schemas/VersionLanguage" }
+        title: { type: string, minLength: 1 }
+        description: { type: string }
+        questions:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/QuizQuestionInput" }
+
+    QuizVersionsDetail:
+      type: object
+      required: [questions, versions]
+      properties:
+        questions:
+          type: array
+          description: The English questions with answers (to start a translation from)
+          items: { $ref: "#/components/schemas/QuizQuestionInput" }
+        versions:
+          type: array
+          items: { $ref: "#/components/schemas/QuizVersionInput" }
+
+    QuizVersionsInput:
+      type: object
+      required: [versions]
+      properties:
+        versions:
+          type: array
+          items: { $ref: "#/components/schemas/QuizVersionInput" }
+
+    QuizSummary:
+      type: object
+      required: [id, title, kind, passMark, questionCount, createdAt, deadline]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        description: { type: ["string", "null"] }
+        kind: { $ref: "#/components/schemas/QuizKind" }
+        passMark: { type: integer }
+        questionCount: { type: integer }
+        languages:
+          type: array
+          description: Other-language versions this quiz has
+          items: { $ref: "#/components/schemas/VersionLanguage" }
+        audience: { $ref: "#/components/schemas/Audience" }
+        recipientIds:
+          description: The FOs it was sent to (staff only; null = every FO)
+          type: ["array", "null"]
+          items: { type: integer }
+        createdAt: { type: string, format: date-time }
+        deadline: { type: string, format: date-time }
+        attemptCount: { type: integer }
+        bestScore: { type: ["integer", "null"] }
+        passed: { type: boolean }
+
+    QuizInput:
+      type: object
+      required: [title, passMark, allowRetake, questions, actorId]
+      properties:
+        title: { type: string, minLength: 1 }
+        description: { type: string }
+        passMark: { type: integer, minimum: 0, maximum: 100 }
+        allowRetake: { type: boolean }
+        questions:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/QuizQuestionInput" }
+        versions:
+          type: array
+          items: { $ref: "#/components/schemas/QuizVersionInput" }
+        audience: { $ref: "#/components/schemas/Audience" }
+        actorId: { type: integer }
+
+    QuizAttemptInput:
+      type: object
+      required: [userId, answers]
+      properties:
+        userId: { type: integer }
+        language: { $ref: "#/components/schemas/Language" }
+        answers:
+          type: array
+          items: { type: integer }
+
+    WrongAnswer:
+      type: object
+      required: [questionIndex, question, selectedIndex, correctIndex, options]
+      properties:
+        questionIndex: { type: integer }
+        question: { type: string }
+        options:
+          type: array
+          items: { type: string }
+        selectedIndex: { type: integer }
+        correctIndex: { type: integer }
+
+    QuizResult:
+      type: object
+      required: [attemptId, score, passed, correctCount, total, passMark, wrong]
+      properties:
+        attemptId: { type: integer }
+        score: { type: integer }
+        passed: { type: boolean }
+        correctCount: { type: integer }
+        total: { type: integer }
+        passMark: { type: integer }
+        wrong:
+          type: array
+          items: { $ref: "#/components/schemas/WrongAnswer" }
+        certificate:
+          oneOf:
+            - $ref: "#/components/schemas/Certificate"
+            - type: "null"
+        userStatus: { $ref: "#/components/schemas/FoStatus" }
+
+    QuizAttempt:
+      type: object
+      required: [id, quizId, quizTitle, kind, score, passed, createdAt]
+      properties:
+        id: { type: integer }
+        quizId: { type: integer }
+        quizTitle: { type: string }
+        kind: { $ref: "#/components/schemas/QuizKind" }
+        score: { type: integer }
+        passed: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    Certificate:
+      type: object
+      required: [id, certificateNumber, userId, userName, city, issuedAt, quizScore, ojtCompletedAt]
+      properties:
+        id: { type: integer }
+        certificateNumber: { type: string }
+        userId: { type: integer }
+        userName: { type: string }
+        city: { type: string }
+        issuedAt: { type: string, format: date-time }
+        quizScore: { type: integer }
+        ojtCompletedAt: { type: string, format: date-time }
+
+    UpdateUserStatus:
+      type: string
+      enum: [new, opened, acknowledged, passed, failed]
+
+    Update:
+      type: object
+      required: [id, title, description, body, contentType, publishedAt, deadline, publishedByName, quizId]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        description: { type: string }
+        body: { type: string }
+        contentType:
+          type: string
+          enum: [document, pdf, slides, video, image]
+        contentUrl: { type: ["string", "null"] }
+        publishedAt: { type: string, format: date-time }
+        deadline: { type: string, format: date-time }
+        publishedByName: { type: string }
+        quizId: { type: integer }
+        audience: { $ref: "#/components/schemas/Audience" }
+        recipientIds:
+          description: The FOs it was sent to (staff only; null = every FO)
+          type: ["array", "null"]
+          items: { type: integer }
+        userStatus: { $ref: "#/components/schemas/UpdateUserStatus" }
+        openedAt: { type: ["string", "null"], format: date-time }
+        acknowledgedAt: { type: ["string", "null"], format: date-time }
+        bestScore: { type: ["integer", "null"] }
+        versions:
+          type: array
+          description: Other-language versions (English is the main one above)
+          items: { $ref: "#/components/schemas/UpdateVersion" }
+        attachments:
+          type: array
+          description: Library items attached to this update
+          items: { $ref: "#/components/schemas/UpdateAttachment" }
+
+    UpdateAttachment:
+      type: object
+      required: [itemId, title, item]
+      properties:
+        itemId: { type: integer }
+        title: { type: string, description: "Title when attached (shown if the item was later removed)" }
+        item:
+          description: The Library item, or null if it was removed from the Library
+          oneOf:
+            - { $ref: "#/components/schemas/LibraryItem" }
+            - { type: "null" }
+
+    UpdateVersion:
+      type: object
+      required: [language, title, description, body]
+      properties:
+        language: { $ref: "#/components/schemas/VersionLanguage" }
+        title: { type: string }
+        description: { type: string }
+        body: { type: string }
+
+    UpdateVersionInput:
+      type: object
+      required: [language, title, description, body]
+      properties:
+        language: { $ref: "#/components/schemas/VersionLanguage" }
+        title: { type: string, minLength: 1 }
+        description: { type: string }
+        body: { type: string }
+        questions:
+          type: array
+          description: The quiz in this language; leave empty to use the English quiz
+          items: { $ref: "#/components/schemas/QuizQuestionInput" }
+
+    UpdateVersionsDetail:
+      type: object
+      required: [questions, versions]
+      properties:
+        questions:
+          type: array
+          description: The English quiz questions with answers (to start a translation from)
+          items: { $ref: "#/components/schemas/QuizQuestionInput" }
+        versions:
+          type: array
+          items: { $ref: "#/components/schemas/UpdateVersionInput" }
+
+    UpdateVersionsInput:
+      type: object
+      required: [versions]
+      properties:
+        versions:
+          type: array
+          items: { $ref: "#/components/schemas/UpdateVersionInput" }
+
+    UpdateInput:
+      type: object
+      required: [title, description, body, contentType, passMark, allowRetake, questions, actorId]
+      properties:
+        title: { type: string, minLength: 1 }
+        description: { type: string }
+        body: { type: string }
+        contentType:
+          type: string
+          enum: [document, pdf, slides, video, image]
+        contentUrl: { type: string }
+        passMark: { type: integer, minimum: 0, maximum: 100 }
+        allowRetake: { type: boolean }
+        questions:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/QuizQuestionInput" }
+        versions:
+          type: array
+          items: { $ref: "#/components/schemas/UpdateVersionInput" }
+        audience: { $ref: "#/components/schemas/Audience" }
+        libraryItemIds:
+          type: array
+          description: Library items to attach
+          items: { type: integer }
+        actorId: { type: integer }
+
+    UpdateStats:
+      type: object
+      required: [updateId, title, publishedAt, assigned, opened, acknowledged, passed, failed, overdue]
+      properties:
+        updateId: { type: integer }
+        title: { type: string }
+        publishedAt: { type: string, format: date-time }
+        assigned: { type: integer }
+        opened: { type: integer }
+        acknowledged: { type: integer }
+        passed: { type: integer }
+        failed: { type: integer }
+        overdue: { type: integer }
+
+    UpdateRecipient:
+      type: object
+      required: [userId, name, city, status, lastActiveAt]
+      properties:
+        userId: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        status: { type: string, enum: [passed, acknowledged, opened, not_opened], description: "passed = done; the rest are pending" }
+        lastActiveAt: { type: ["string", "null"], format: date-time }
+
+    LibraryItem:
+      type: object
+      required: [id, title, topic, contentType, body, updatedAt]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        topic: { type: string }
+        contentType:
+          type: string
+          enum: [document, pdf, slides, video, image]
+        body: { type: string }
+        contentUrl: { type: ["string", "null"] }
+        folder: { type: ["string", "null"] }
+        fileName: { type: ["string", "null"] }
+        filePath: { type: ["string", "null"] }
+        fileSize: { type: ["integer", "null"] }
+        mimeType: { type: ["string", "null"] }
+        previewPath: { type: ["string", "null"], description: "PDF version of a slides/Word file, shown inside the app" }
+        previewStatus:
+          type: ["string", "null"]
+          enum: [pending, ready, failed, null]
+          description: "Progress of making the in-app PDF version; null when not needed"
+        supervisorOnly: { type: boolean, description: "Only staff see it (supervisor folders); FOs never see it" }
+        updatedAt: { type: string, format: date-time }
+        acknowledgedAt: { type: ["string", "null"], format: date-time, description: "When the signed-in FO acknowledged it" }
+        deadline: { type: ["string", "null"], format: date-time, description: "When FOs must have opened it (72 hours after upload)" }
+        versions:
+          type: array
+          description: Other-language versions; reading any version counts for the item
+          items: { $ref: "#/components/schemas/LibraryVersion" }
+
+    LibraryVersion:
+      type: object
+      required: [id, language, title, contentType, body]
+      properties:
+        id: { type: integer, description: "Delete with DELETE /library/{id}" }
+        language: { $ref: "#/components/schemas/VersionLanguage" }
+        title: { type: string }
+        contentType:
+          type: string
+          enum: [document, pdf, slides, video, image]
+        body: { type: string }
+        contentUrl: { type: ["string", "null"] }
+        fileName: { type: ["string", "null"] }
+        filePath: { type: ["string", "null"] }
+        fileSize: { type: ["integer", "null"] }
+        mimeType: { type: ["string", "null"] }
+        previewPath: { type: ["string", "null"] }
+        previewStatus:
+          type: ["string", "null"]
+          enum: [pending, ready, failed, null]
+
+    LibraryVersionInput:
+      type: object
+      required: [language, title]
+      properties:
+        language: { $ref: "#/components/schemas/VersionLanguage" }
+        title: { type: string, minLength: 1 }
+        body: { type: string }
+        contentUrl: { type: string }
+        file:
+          type: object
+          required: [fileName, filePath, fileSize, mimeType]
+          properties:
+            fileName: { type: string }
+            filePath: { type: string }
+            fileSize: { type: integer }
+            mimeType: { type: string }
+
+    NotifyKind:
+      type: string
+      enum: [update, quiz, library]
+
+    OverduePerson:
+      type: object
+      required: [id, name, city]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        email: { type: ["string", "null"] }
+
+    OverdueItem:
+      type: object
+      required: [kind, refId, title, startedAt, deadline, link, pending]
+      properties:
+        kind: { $ref: "#/components/schemas/NotifyKind" }
+        refId: { type: integer }
+        title: { type: string }
+        startedAt: { type: string, format: date-time }
+        deadline: { type: string, format: date-time }
+        link: { type: string }
+        pending:
+          type: array
+          items: { $ref: "#/components/schemas/OverduePerson" }
+
+    NotificationLog:
+      type: object
+      required: [id, kind, refId, stage, title, recipients, sentAt]
+      properties:
+        id: { type: integer }
+        kind: { $ref: "#/components/schemas/NotifyKind" }
+        refId: { type: integer }
+        stage: { type: string, enum: [new, overdue] }
+        title: { type: string }
+        recipients: { type: integer }
+        error: { type: ["string", "null"] }
+        sentAt: { type: string, format: date-time }
+
+    LibraryUploadInput:
+      type: object
+      required: [topic, files]
+      properties:
+        topic: { type: string, minLength: 1 }
+        supervisorOnly: { type: boolean, description: "Supervisors only: FOs never see these files (trainers and admins)" }
+        files:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: { $ref: "#/components/schemas/LibraryUploadFile" }
+
+    LibraryUploadFile:
+      type: object
+      required: [fileName, filePath, fileSize, mimeType]
+      properties:
+        fileName: { type: string, minLength: 1 }
+        filePath: { type: string, minLength: 1 }
+        fileSize: { type: integer, minimum: 0 }
+        mimeType: { type: string }
+        folder: { type: string }
+
+    UploadUrlRequest:
+      type: object
+      required: [name, size, contentType]
+      properties:
+        name: { type: string, minLength: 1 }
+        size: { type: integer, minimum: 0 }
+        contentType: { type: string }
+
+    UploadUrlResponse:
+      type: object
+      required: [uploadURL, objectPath]
+      properties:
+        uploadURL: { type: string }
+        objectPath: { type: string }
+
+    LibraryItemInput:
+      type: object
+      required: [title, topic, contentType, body, actorId]
+      properties:
+        title: { type: string, minLength: 1 }
+        topic: { type: string, minLength: 1 }
+        contentType:
+          type: string
+          enum: [document, pdf, slides, video, image]
+        body: { type: string }
+        contentUrl: { type: string }
+        actorId: { type: integer }
+
+    TopicCount:
+      type: object
+      required: [topic, count]
+      properties:
+        topic: { type: string }
+        count: { type: integer }
+
+    FoOjtSummary:
+      type: object
+      required: [userId, name, city, stage, status, currentDay, approvedCount, waitingReview, sentBack, ojtComplete, certified, email, icName, lastSignInAt, bestFinalScore, finalQuizPassed, averagePercent, ojtResult, readyForProduction]
+      properties:
+        userId: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        stage:
+          oneOf:
+            - $ref: "#/components/schemas/Stage"
+            - type: "null"
+        status: { $ref: "#/components/schemas/FoStatus" }
+        currentDay: { type: integer }
+        approvedCount: { type: integer }
+        waitingReview: { type: integer }
+        sentBack: { type: integer }
+        ojtComplete: { type: boolean }
+        certified: { type: boolean }
+        shadowingFoName: { type: ["string", "null"] }
+        email: { type: ["string", "null"] }
+        icName: { type: ["string", "null"], description: "Name of the FO's in-charge (supervisor or trainer)" }
+        lastSignInAt: { type: ["string", "null"], format: date-time }
+        bestFinalScore: { type: ["number", "null"], description: "Best final OJT quiz score (%), null if never attempted" }
+        finalQuizPassed: { type: boolean }
+        averagePercent: { type: ["number", "null"] }
+        ojtResult:
+          oneOf:
+            - $ref: "#/components/schemas/OjtResult"
+            - type: "null"
+        readyForProduction: { type: boolean }
+        foCode: { type: ["string", "null"], description: "FO ID like FOBLR001" }
+
+    OjtOverview:
+      type: object
+      required: [inOjt, inProduction, waitingReview, sentBack, ojtComplete, certified, onHold, retraining, readyForProduction, movedToProduction, fos]
+      properties:
+        inOjt: { type: integer }
+        inProduction: { type: integer }
+        waitingReview: { type: integer }
+        sentBack: { type: integer }
+        ojtComplete: { type: integer }
+        certified: { type: integer }
+        onHold: { type: integer }
+        retraining: { type: integer }
+        readyForProduction: { type: integer, description: "FOs in OJT who passed (90%+) and passed the final quiz, not moved yet" }
+        movedToProduction: { type: integer, description: "FOs moved from OJT to Production" }
+        fos:
+          type: array
+          items: { $ref: "#/components/schemas/FoOjtSummary" }
+
+    ReviewQueueItem:
+      type: object
+      required: [userId, userName, city, dayNumber, dayTitle, submittedAt, redoCount]
+      properties:
+        userId: { type: integer }
+        userName: { type: string }
+        city: { type: string }
+        dayNumber: { type: integer }
+        dayTitle: { type: string }
+        submittedAt: { type: string, format: date-time }
+        redoCount: { type: integer }
+
+    LeaderboardEntry:
+      type: object
+      required: [rank, userId, name, city, approvedCount, redoCount, certified]
+      properties:
+        rank: { type: integer }
+        userId: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        approvedCount: { type: integer }
+        redoCount: { type: integer }
+        certified: { type: boolean }
+
+    ProductionOverview:
+      type: object
+      required: [inProduction, onHold, newUpdates, newUpdateDays, updatesAcknowledged, updatesPendingAck, quizzes, leaderboard]
+      properties:
+        inProduction: { type: integer }
+        onHold: { type: integer }
+        newUpdates: { type: integer, description: Updates published in the last newUpdateDays days }
+        newUpdateDays: { type: integer }
+        updatesAcknowledged: { type: integer, description: Acknowledgements by Production FOs across all updates sent to them }
+        updatesPendingAck: { type: integer, description: Updates sent to Production FOs that they have not acknowledged yet }
+        quizzes:
+          type: array
+          items: { $ref: "#/components/schemas/ProductionQuizStats" }
+        leaderboard:
+          type: array
+          items: { $ref: "#/components/schemas/ProductionLeaderboardEntry" }
+
+    ProductionQuizStats:
+      type: object
+      required: [quizId, title, kind, createdAt, assigned, attended, passed, failed, pending]
+      properties:
+        quizId: { type: integer }
+        title: { type: string }
+        kind: { type: string, enum: [update, standalone] }
+        createdAt: { type: string, format: date-time }
+        assigned: { type: integer }
+        attended: { type: integer }
+        passed: { type: integer }
+        failed: { type: integer }
+        pending: { type: integer }
+
+    SupervisorLeaderboardEntry:
+      type: object
+      required: [rank, userId, name, city, quizzesPassed, quizzesTaken, quizzesAssigned, averageScore]
+      properties:
+        rank: { type: integer }
+        userId: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        quizzesPassed: { type: integer }
+        quizzesTaken: { type: integer }
+        quizzesAssigned: { type: integer }
+        averageScore: { type: ["integer", "null"] }
+
+    ProductionLeaderboardEntry:
+      type: object
+      required: [rank, userId, name, city, quizzesPassed, quizzesAssigned, updatesAcknowledged, updatesAssigned, averageScore]
+      properties:
+        rank: { type: integer }
+        userId: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        quizzesPassed: { type: integer }
+        quizzesAssigned: { type: integer }
+        updatesAcknowledged: { type: integer }
+        updatesAssigned: { type: integer }
+        averageScore: { type: ["integer", "null"] }
+
+    ActivityEntry:
+      type: object
+      required: [id, actorName, action, summary, createdAt]
+      properties:
+        id: { type: integer }
+        actorName: { type: string }
+        action: { type: string }
+        summary: { type: string }
+        createdAt: { type: string, format: date-time }

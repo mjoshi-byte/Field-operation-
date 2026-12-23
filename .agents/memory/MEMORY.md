@@ -1,0 +1,9 @@
+- [Sign-in choice](sign-in-choice.md) — email-only sign-in for every role (user accepted the risk) + company-approved Google; People list is the gate
+- [Live host 32 MB response limit](live-host-response-limit.md) — published app rejects single responses >32 MB; stream files in ranged pieces/chunked
+- [Check-script time limits](check-script-timeouts.md) — child processes in check scripts must use the group-killing time-limited runner, not raw execSync
+- [Signal tests in child processes](signal-test-races.md) — delay after in-handler markers; signals only land between loop turns, so yield before late checks
+- [Drive big uploads](drive-resumable-upload.md) — Drive resumable chunks must go straight to the session URL, not through the connectors proxy (proxy PUT gives 403)
+- [Gmail To header](gmail-to-header.md) — never send "To: undisclosed-recipients:;" (Gmail 400 Invalid To header); Bcc-only with no To works
+- [Google direct connection](google-direct-connection.md) — order: robot key → in-app Google token → Replit integrations (personal Gmail, drive.file only)
+- [Closing Postgres connections on interrupt](pg-interrupt-cleanup.md) — pg client.end() drops busy sockets without cancel; send CancelRequest + Terminate
+- [Background work on the live app](autoscale-background-work.md) — do Drive copies inside the request, never reset in-flight jobs at startup, serialize folder creation

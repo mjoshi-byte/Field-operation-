@@ -1,0 +1,29 @@
+kind = "video"
+videoAspectRatio = "16:9"
+previewPath = "/fo-guide-video/"
+title = "FO How-To Video"
+description = "One-minute explainer for Field Officers on how Instawork Learn works and what to do."
+version = "1.0.0"
+id = "artifacts/fo-guide-video"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/fo-guide-video/" ]
+localPort = 23397
+
+[services.development]
+run = "pnpm --filter @workspace/fo-guide-video run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/fo-guide-video", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/fo-guide-video/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23397"
+BASE_PATH = "/fo-guide-video/"

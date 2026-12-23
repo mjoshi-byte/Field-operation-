@@ -1,0 +1,13 @@
+{
+  "name": "@workspace/api-spec",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "codegen": "orval --config ./orval.config.ts && pnpm -w run typecheck:libs",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "orval": "^8.51.0",
+    "@types/node": "catalog:"
+  }
+}
