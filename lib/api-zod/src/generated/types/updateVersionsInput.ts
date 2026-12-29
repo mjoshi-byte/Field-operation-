@@ -8,5 +8,6 @@
 import type { UpdateVersionInput } from './updateVersionInput';
 
 export interface UpdateVersionsInput {
+  /** @maxItems 4 */
   versions: UpdateVersionInput[];
 }

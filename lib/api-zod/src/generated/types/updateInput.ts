@@ -23,8 +23,12 @@ export interface UpdateInput {
      */
   passMark: number;
   allowRetake: boolean;
-  /** @minItems 1 */
+  /**
+     * @minItems 1
+     * @maxItems 200
+     */
   questions: QuizQuestionInput[];
+  /** @maxItems 4 */
   versions?: UpdateVersionInput[];
   audience?: Audience;
   /** Library items to attach */

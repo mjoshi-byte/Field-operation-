@@ -78,6 +78,7 @@ function AddVersionDialog({ item, open, onOpenChange, onSaved }: { item: Library
     e.preventDefault();
     if (!title.trim()) { toast({ title: "Add a title in this language", variant: "destructive" }); return; }
     if (!file && !body.trim() && !link.trim()) { toast({ title: needsFile ? "Pick the file in this language" : "Add the text in this language", variant: "destructive" }); return; }
+    if (file?.size === 0) { toast({ title: "Select a non-empty file", variant: "destructive" }); return; }
     if (file && file.size > MAX_BYTES) { toast({ title: "File is over 500 MB", variant: "destructive" }); return; }
     try {
       let uploaded;

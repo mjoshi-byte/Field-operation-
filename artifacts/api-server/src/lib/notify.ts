@@ -1,10 +1,11 @@
 import type { Request } from "express";
-import { and, eq, gt, inArray, isNotNull, lte } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { and, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import {
-  db, usersTable, updatesTable, quizzesTable, quizAttemptsTable, libraryBatchesTable, libraryItemsTable, libraryAcksTable, notificationsTable,
+  db, pool, ojtAttemptsTable, usersTable, updatesTable, quizzesTable, quizAttemptsTable, libraryBatchesTable, libraryItemsTable, libraryAcksTable, notificationsTable,
   type UserRow,
 } from "@workspace/db";
-import { sendEmail } from "./email";
+import { sendEmail, validEmail } from "./email";
 import { DEADLINE_MS } from "./http";
 import { logger } from "./logger";
 import { quizReaches } from "./audience";
@@ -47,28 +48,6 @@ function button(href: string, label: string) {
   return `<p style="margin:24px 0"><a href="${esc(href)}" style="background:#294eb2;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold">${esc(label)}</a></p>`;
 }
 
-/** Sends in Bcc batches. One failed batch doesn't stop the rest; throws only if every batch failed. */
-async function sendBcc(to: string[], subject: string, html: string) {
-  const r = await sendBccEach(to, subject, html);
-  if (r.failed.length === to.length && r.error) throw new Error(r.error);
-}
-
-/** Sends in Bcc batches and reports which addresses were not reached, so they can be retried without emailing anyone twice. */
-async function sendBccEach(to: string[], subject: string, html: string): Promise<{ failed: string[]; error: string | null }> {
-  const failed: string[] = [];
-  let error: string | null = null;
-  for (let i = 0; i < to.length; i += BCC_CHUNK) {
-    const chunk = to.slice(i, i + BCC_CHUNK);
-    try {
-      await sendEmail({ to: chunk, subject, html });
-    } catch (err) {
-      failed.push(...chunk);
-      error ??= (err as Error).message;
-    }
-  }
-  return { failed, error };
-}
-
 async function emailsOf(roles: string[], onlyIds?: number[] | null) {
   if (onlyIds && !onlyIds.length) return [];
   const rows = await db
@@ -78,18 +57,14 @@ async function emailsOf(roles: string[], onlyIds?: number[] | null) {
   return [...new Set(rows.map((r) => r.email?.trim().toLowerCase()).filter((e): e is string => !!e))];
 }
 
-/**
- * Emails the FOs an item was sent to (every FO when recipientIds is null/absent) about a newly published item. Runs in the background; never blocks or fails the publish.
- * The "new" row also starts the 72-hour clock that the overdue check uses.
- */
-export function notifyNewItem(opts: { kind: NotifyKind; refId: number; title: string; appUrl: string; detail?: string; recipientIds?: number[] | null }) {
-  void (async () => {
-    const { kind, refId, title, appUrl, detail } = opts;
-    const [row] = await db.insert(notificationsTable).values({ kind, refId, stage: "new", title, appUrl }).onConflictDoNothing().returning();
-    if (!row) return;
-    const to = await emailsOf(["fo"], opts.recipientIds);
-    await sendNewItemEmail(row, to, detail);
-  })().catch((err) => logger.error({ err }, "notifyNewItem crashed"));
+/** Await the durable enqueue before replying. Gmail can then run independently. */
+export async function notifyNewItem(opts: { kind: NotifyKind; refId: number; title: string; appUrl: string; detail?: string; recipientIds?: number[] | null }) {
+  const { kind, refId, title, appUrl, detail } = opts;
+  const to = await emailsOf(["fo"], opts.recipientIds);
+  const [row] = await db.insert(notificationsTable).values({
+    kind, refId, stage: "new", title, appUrl, unsentEmails: to.length ? to : null,
+  }).onConflictDoNothing().returning();
+  if (row && to.length) void deliver(row, newItemEmail(row, detail), to);
 }
 
 function newItemEmail(n: { kind: string; refId: number; title: string; appUrl: string; sentAt: Date }, detail?: string) {
@@ -108,38 +83,76 @@ function newItemEmail(n: { kind: string; refId: number; title: string; appUrl: s
 
 type NotificationRow = typeof notificationsTable.$inferSelect;
 
-/**
- * Emails `to` about a "new" item and records the result. Addresses not reached are saved on the row and
- * retried by retryUnsentEmails, so a Gmail outage or refusal never silently drops an email.
- */
-async function sendNewItemEmail(n: NotificationRow, to: string[], detail?: string) {
-  const { subject, html } = newItemEmail(n, detail);
-  const { failed, error } = to.length ? await sendBccEach(to, subject, html) : { failed: [], error: null };
-  const reached = to.length - failed.length;
-  await db
-    .update(notificationsTable)
-    .set({
-      recipients: n.recipients + reached,
-      error: failed.length ? `${failed.length} of ${to.length} not emailed yet (will retry): ${error}` : null,
-      unsentEmails: failed.length ? failed : null,
-    })
-    .where(eq(notificationsTable.id, n.id));
-  if (failed.length) logger.error({ kind: n.kind, refId: n.refId, failed: failed.length, error }, "New-item email failed; will retry");
-  else logger.info({ kind: n.kind, refId: n.refId, recipients: reached }, "New-item email sent");
+// One worker per process leaves pool capacity for Gmail and the checkpoint writes.
+// The database, not this promise, holds the queue across process restarts.
+let worker = Promise.resolve();
+function deliver(row: NotificationRow, message: { subject: string; html: string }, eligible: string[]) {
+  worker = worker.then(async () => {
+    // Session lock rather than a transaction: every successful batch must commit independently.
+    const client = await pool.connect();
+    const locked = drizzle(client);
+    const onError = (err: Error) => logger.error({ err, id: row.id }, "Notification database connection lost");
+    client.on("error", onError);
+    const key = [-1, row.id]; // negative namespace, separate from user/quiz locks
+    let discard = true;
+    try {
+      const lock = await client.query("select pg_try_advisory_lock($1, $2) as acquired", key);
+      if (!lock.rows[0].acquired) { discard = false; return; }
+      try {
+        const [fresh] = await locked.select().from(notificationsTable).where(eq(notificationsTable.id, row.id));
+        if (!fresh?.unsentEmails?.length) return;
+        const allowed = new Set(eligible);
+        const to = fresh.unsentEmails.filter(e => allowed.has(e));
+        await sendPending(to, message, async (remaining, reached, error) => {
+          await locked.update(notificationsTable).set({
+            recipients: fresh.recipients + reached,
+            unsentEmails: remaining.length ? remaining : null,
+            error: remaining.length ? error ?? "Delivery pending" : null,
+          }).where(eq(notificationsTable.id, row.id));
+        });
+      } finally {
+        await client.query("select pg_advisory_unlock($1, $2)", key);
+        discard = false;
+      }
+    } finally {
+      client.off("error", onError);
+      client.release(discard);
+    }
+  }).catch(err => logger.error({ err, id: row.id }, "Notification delivery interrupted; will retry"));
+  return worker;
 }
 
-/** Retries "new" emails that didn't reach everyone, while their 72 hours are still running. */
+export async function sendPending(to: string[], message: { subject: string; html: string },
+  checkpoint: (remaining: string[], reached: number, error: string | null) => Promise<void>) {
+  // A mistyped address must not prevent delivery to the rest of its batch.
+  const failed = to.filter(address => !validEmail(address));
+  const total = to.length;
+  to = to.filter(validEmail);
+  let error: string | null = failed.length ? "Invalid recipient address" : null;
+  if (!to.length) await checkpoint(failed, 0, error);
+  for (let i = 0; i < to.length; i += BCC_CHUNK) {
+    const chunk = to.slice(i, i + BCC_CHUNK);
+    try {
+      await sendEmail({ ...message, to: chunk }, true);
+    } catch (err) {
+      failed.push(...chunk);
+      error ??= `Delivery failed (will retry): ${(err as Error).message}`;
+      logger.error({ err }, "Notification batch failed; will retry");
+    }
+    const remaining = failed.concat(to.slice(i + BCC_CHUNK));
+    await checkpoint(remaining, total - remaining.length, error);
+  }
+}
+
 async function retryUnsentEmails() {
   const cutoff = new Date(Date.now() - DEADLINE_MS);
-  const rows = await db
-    .select()
-    .from(notificationsTable)
-    .where(and(eq(notificationsTable.stage, "new"), isNotNull(notificationsTable.unsentEmails), gt(notificationsTable.sentAt, cutoff)));
+  const rows = await db.select().from(notificationsTable).where(and(
+    isNotNull(notificationsTable.unsentEmails),
+    or(eq(notificationsTable.stage, "restart"), and(eq(notificationsTable.stage, "new"), gt(notificationsTable.sentAt, cutoff))),
+  ));
   for (const n of rows) {
-    if (!n.unsentEmails?.length) continue;
-    // Only people still on People (an FO removed since then is skipped).
-    const still = new Set(await emailsOf(["fo"]));
-    await sendNewItemEmail(n, n.unsentEmails.filter((e) => still.has(e)));
+    if (n.stage === "restart") await notifyOjtRestart(n);
+    else await deliver(n, newItemEmail(n), await emailsOf(["fo"]));
   }
 }
 
@@ -170,30 +183,31 @@ export function ojtRestartEmail(o: OjtRestartEmailInput): { subject: string; htm
   return { subject, html };
 }
 
-/**
- * Emails the FO and their IC (one email, both in Bcc) when the OJT ends in Retraining/Fail and restarts.
- * Runs in the background; never blocks or fails the scoring.
- */
-export function notifyOjtRestart(o: OjtRestartEmailInput & { foEmail: string | null; icId: number | null }) {
-  void (async () => {
-    let icEmail: string | null = null;
-    if (o.icId != null) {
-      const [ic] = await db.select({ email: usersTable.email }).from(usersTable).where(eq(usersTable.id, o.icId));
-      icEmail = ic?.email ?? null;
-    }
-    const to = [...new Set([o.foEmail, icEmail].map((e) => e?.trim().toLowerCase()).filter((e): e is string => !!e))];
-    if (!to.length) {
-      logger.warn({ foName: o.foName }, "OJT restart email skipped: no FO or IC email");
-      return;
-    }
-    const { subject, html } = ojtRestartEmail(o);
-    try {
-      await sendEmail({ to, subject, html });
-      logger.info({ foName: o.foName, result: o.result, recipients: to.length }, "OJT restart email sent");
-    } catch (err) {
-      logger.error({ err, foName: o.foName }, "OJT restart email failed");
-    }
-  })().catch((err) => logger.error({ err }, "notifyOjtRestart crashed"));
+/** Persist alongside the archived run, using its id to rebuild the email on retry. */
+export async function queueOjtRestart(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], user: UserRow, attemptId: number, appUrl: string) {
+  const ids = user.icId == null ? [user.id] : [user.id, user.icId];
+  const people = await tx.select({ email: usersTable.email }).from(usersTable).where(inArray(usersTable.id, ids));
+  const to = [...new Set(people.map(p => p.email?.trim().toLowerCase()).filter((e): e is string => !!e))];
+  if (!to.length) {
+    logger.warn({ attemptId }, "OJT restart email skipped: no FO or IC email");
+    return;
+  }
+  const [row] = await tx.insert(notificationsTable).values({
+    kind: "ojt", stage: "restart", refId: attemptId, title: user.name, appUrl, unsentEmails: to,
+  }).returning();
+  return row;
+}
+
+export async function notifyOjtRestart(n: NotificationRow) {
+  const [run] = await db.select().from(ojtAttemptsTable).where(eq(ojtAttemptsTable.id, n.refId));
+  const [fo] = run ? await db.select().from(usersTable).where(eq(usersTable.id, run.userId)) : [];
+  if (!fo || (run.result !== "fail" && run.result !== "retraining")) {
+    await db.update(notificationsTable).set({ unsentEmails: null, error: "Attempt removed" }).where(eq(notificationsTable.id, n.id));
+    return;
+  }
+  const [ic] = fo.icId == null ? [] : await db.select().from(usersTable).where(eq(usersTable.id, fo.icId));
+  const eligible = [fo.email, ic?.email].map(e => e?.trim().toLowerCase() ?? "");
+  await deliver(n, ojtRestartEmail({ ...run, result: run.result, foName: n.title, appUrl: n.appUrl }), eligible);
 }
 
 export type Pending = { kind: NotifyKind; refId: number; title: string; startedAt: Date; deadline: Date; link: string; pending: Pick<UserRow, "id" | "name" | "city" | "email">[] };
@@ -280,25 +294,34 @@ export async function checkOverdue(force = false): Promise<void> {
       .from(notificationsTable)
       .where(and(eq(notificationsTable.stage, "new"), lte(notificationsTable.sentAt, cutoff)));
     if (!started.length) return;
-    const escalated = await db.select({ id: notificationsTable.id, kind: notificationsTable.kind, refId: notificationsTable.refId, error: notificationsTable.error }).from(notificationsTable).where(eq(notificationsTable.stage, "overdue"));
-    // An overdue email that failed (e.g. Gmail disconnected) is tried again: its row is dropped and re-claimed below.
-    // **Why:** a failed row that stayed behind blocked every retry, so the warning never cleared (December 2026).
-    const failedBefore = new Map(escalated.filter((e) => e.error && e.error !== "Item was removed").map((e) => [`${e.kind}:${e.refId}`, e.id]));
-    const seen = new Set(escalated.map((e) => `${e.kind}:${e.refId}`).filter((k) => !failedBefore.has(k)));
+    const escalated = await db.select().from(notificationsTable).where(eq(notificationsTable.stage, "overdue"));
+    const existing = new Map(escalated.map(e => [`${e.kind}:${e.refId}`, e]));
     for (const n of started) {
-      if (seen.has(`${n.kind}:${n.refId}`)) continue;
-      const oldId = failedBefore.get(`${n.kind}:${n.refId}`);
-      if (oldId) await db.delete(notificationsTable).where(eq(notificationsTable.id, oldId));
+      const old = existing.get(`${n.kind}:${n.refId}`);
+      if (old && !old.unsentEmails && (!old.error || old.error === "Item was removed")) continue;
       const kind = n.kind as NotifyKind;
       const pending = await pendingFos(kind, n.refId, n.sentAt);
-      // Claim the item first so two checks never email twice.
-      const [row] = await db
-        .insert(notificationsTable)
-        .values({ kind, refId: n.refId, stage: "overdue", title: n.title, appUrl: n.appUrl, error: pending === null ? "Item was removed" : null })
-        .onConflictDoNothing()
-        .returning();
-      if (!row || !pending?.length) continue;
-      const to = await emailsOf(STAFF_ROLES);
+      const to = pending?.length ? await emailsOf(STAFF_ROLES) : [];
+      const state = {
+        unsentEmails: to.length ? to : null,
+        error: pending === null ? "Item was removed" : to.length ? "Delivery pending" : null,
+      };
+      let row = old;
+      if (!old) {
+        [row] = await db.insert(notificationsTable).values({
+          kind, refId: n.refId, stage: "overdue", title: n.title, appUrl: n.appUrl, ...state,
+        }).onConflictDoNothing().returning();
+      } else if (!old.unsentEmails && old.error) {
+        // Upgrade legacy failed sends in place, never delete another worker's claim.
+        [row] = await db.update(notificationsTable).set(state).where(and(
+          eq(notificationsTable.id, old.id), eq(notificationsTable.error, old.error), isNull(notificationsTable.unsentEmails),
+        )).returning();
+      }
+      if (!row?.unsentEmails) continue;
+      if (!pending?.length) {
+        await deliver(row, { subject: "", html: "" }, []);
+        continue;
+      }
       const rows = pending
         .map((p) => `<tr><td style="padding:6px 10px;border-bottom:1px solid #ddd">${esc(p.name)}</td><td style="padding:6px 10px;border-bottom:1px solid #ddd">${esc(p.city)}</td><td style="padding:6px 10px;border-bottom:1px solid #ddd">${esc(p.email ?? "")}</td></tr>`)
         .join("");
@@ -309,15 +332,7 @@ export async function checkOverdue(force = false): Promise<void> {
         <p><b>${pending.length}</b> FO${pending.length === 1 ? " has" : "s have"} not finished it (${TASK[kind]}). Please check with them.</p>
         <table style="border-collapse:collapse;width:100%;font-size:14px"><tr style="background:#f2f6ff"><th align="left" style="padding:6px 10px">Name</th><th align="left" style="padding:6px 10px">City</th><th align="left" style="padding:6px 10px">Email</th></tr>${rows}</table>
         ${button(`${n.appUrl}/staff`, "Open the staff dashboard")}`);
-      try {
-        if (to.length) await sendBcc(to, subject, html);
-        await db.update(notificationsTable).set({ recipients: to.length }).where(eq(notificationsTable.id, row.id));
-        logger.info({ kind, refId: n.refId, pending: pending.length, recipients: to.length }, "Overdue email sent");
-      } catch (err) {
-        // Keep the row with the error so staff see it; the next check drops it and tries again.
-        await db.update(notificationsTable).set({ error: (err as Error).message }).where(eq(notificationsTable.id, row.id));
-        logger.error({ err, kind, refId: n.refId }, "Overdue email failed; will retry");
-      }
+      await deliver(row, { subject, html }, to);
     }
   } catch (err) {
     logger.error({ err }, "Overdue check failed");

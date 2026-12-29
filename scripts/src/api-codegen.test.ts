@@ -204,7 +204,7 @@ describe("checkApiCodegen", () => {
 
   // A real child process that never exits, stopped by runGeneratorCommand's timeout.
   let stallCalls = 0;
-  function stallingGenerator(script: string, timeoutMs = 500): Generator {
+  function stallingGenerator(script: string, timeoutMs = 3000): Generator {
     stallCalls = 0;
     return (realRoot) => {
       stallCalls++;
@@ -236,7 +236,8 @@ describe("checkApiCodegen", () => {
       "const fs = require('node:fs');" +
       "fs.writeFileSync('lib/zod/gen/api.ts', 'half-written\\n');" +
       "fs.writeFileSync('lib/stray.ts', 'x\\n')";
-    await assert.rejects(() => run(root, stallingGenerator(script)), (err) => {
+    // Allow the child to start and write the fixture under parallel validation load.
+    await assert.rejects(() => run(root, stallingGenerator(script, 3000)), (err) => {
       assert.ok(err instanceof CodegenCheckError);
       assert.match(err.message, /orval stalled/);
       assert.match(err.message, /put back to how they were/);
@@ -736,6 +737,8 @@ describe("interrupting the check", () => {
           '    fs.writeFileSync(path.join(realRoot, "lib/zod/gen/api.ts"), "half-written\\n");',
           '    fs.mkdirSync(path.join(realRoot, "lib/other/gen"), { recursive: true });',
           '    fs.writeFileSync(path.join(realRoot, "lib/other/gen/api.ts"), "x\\n");',
+          // An unresolved promise alone cannot keep Node alive until the parent sends its signal.
+          "    setTimeout(() => process.exit(2), 15000);",
           '    console.log("WROTE");',
           '    return new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));',
           "  },",
@@ -1968,16 +1971,15 @@ describe("killGraceWarning", () => {
     assert.ok(killGraceWarning(orvalTimeoutFromEnv(env), killGraceFromEnv(env)));
   });
 
-  /**
-   * Runs the real check entry point with both variables set. The time limit is
-   * a few milliseconds, so orval is stopped almost as soon as it starts (it only
-   * ever writes into a scratch dir) and the check fails fast with "stalled".
-   */
+  // Hold just the generator child open. The real check may otherwise succeed in
+  // under one second, and shorter timeouts trigger a different unit warning.
   async function runCheckEntry(timeoutMs: number, killGraceMs: number) {
+    const stall = encodeURIComponent("if (process.env.ORVAL_OUTPUT_ROOT) await new Promise(resolve => setTimeout(resolve, 30000));");
+    const nodeOptions = `${process.env.NODE_OPTIONS ?? ""} --import=data:text/javascript,${stall}`;
     const here = path.dirname(fileURLToPath(import.meta.url));
     const child = spawn(process.execPath, ["--import", "tsx", path.join(here, "check-api-codegen.ts")], {
       cwd: path.join(here, ".."),
-      env: { ...process.env, [TIMEOUT_ENV_VAR]: String(timeoutMs), [KILL_GRACE_ENV_VAR]: String(killGraceMs) },
+      env: { ...process.env, NODE_OPTIONS: nodeOptions, [TIMEOUT_ENV_VAR]: String(timeoutMs), [KILL_GRACE_ENV_VAR]: String(killGraceMs) },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -1989,11 +1991,11 @@ describe("killGraceWarning", () => {
   }
 
   it("the check entry point prints the warning on stderr, before running orval, when the grace period is longer", async () => {
-    const { code, stdout, stderr } = await runCheckEntry(5, 50);
+    const { code, stdout, stderr } = await runCheckEntry(1000, 1500);
     assert.equal(code, 1, stderr);
-    const warningAt = stderr.indexOf(`Warning: ${KILL_GRACE_ENV_VAR} (50 ms`);
+    const warningAt = stderr.indexOf(`Warning: ${KILL_GRACE_ENV_VAR} (1500 ms`);
     assert.ok(warningAt >= 0, `no warning on stderr:\n${stderr}`);
-    assert.match(stderr, new RegExp(`longer than ${TIMEOUT_ENV_VAR} \\(5 ms`));
+    assert.match(stderr, new RegExp(`longer than ${TIMEOUT_ENV_VAR} \\(1000 ms`));
     // The warning comes before orval runs, so it is seen even if the check then hangs or fails.
     const stalledAt = stderr.indexOf("orval stalled");
     assert.ok(stalledAt > warningAt, `expected the warning before orval's result:\n${stderr}`);
@@ -2001,7 +2003,7 @@ describe("killGraceWarning", () => {
   });
 
   it("the check entry point prints no warning when the values are consistent", async () => {
-    const { code, stdout, stderr } = await runCheckEntry(50, 5);
+    const { code, stdout, stderr } = await runCheckEntry(1000, 200);
     assert.equal(code, 1, stderr);
     assert.match(stderr, /orval stalled/, "the check should have run orval");
     assert.ok(!stderr.includes("Warning:") && !stdout.includes("Warning:"), `unexpected warning:\n${stderr}`);

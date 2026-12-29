@@ -1,7 +1,12 @@
+import { checkPreviewCapacity } from "../lib/preview-jobs";
+import { needsPreview } from "../lib/preview";
+import { pipeline } from "node:stream";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { RequestUploadUrlBody } from "@workspace/api-zod";
 import { ObjectNotFoundError, ObjectStorageService } from "../lib/objectStorage";
-import { getStaff, parseBody } from "../lib/http";
+import { canRead, references, uploadOrigin } from "../lib/stored-files";
+import { fileHeaders } from "../lib/media-types";
+import { getMe, getStaff, parseBody } from "../lib/http";
 
 const router: IRouter = Router();
 const storage = new ObjectStorageService();
@@ -13,14 +18,15 @@ const MAX_CHUNK = 8 * 1024 * 1024;
 
 // Staff only: mint a one-time URL the browser uploads the file to directly.
 router.post("/storage/uploads/request-url", async (req, res): Promise<void> => {
-  await getStaff(req);
+  const actor = await getStaff(req);
   const body = parseBody(RequestUploadUrlBody, req.body);
   if (body.size > MAX_FILE_BYTES) {
     res.status(400).json({ error: `${body.name} is larger than 500 MB` });
     return;
   }
-  const uploadURL = await storage.getObjectEntityUploadURL();
-  res.json({ uploadURL, objectPath: storage.normalizeObjectEntityPath(uploadURL) });
+  if (needsPreview(body.name)) await checkPreviewCapacity(actor.id, 1);
+  res.set("Cache-Control", "private, no-store");
+  res.json(await storage.startTransfer("library", actor.id, body.contentType || "application/octet-stream", body.size, uploadOrigin(req.get("origin"))));
 });
 
 /** Streams a stored file. Supports Range requests so videos can play and seek (iPhones need this). */
@@ -29,13 +35,8 @@ export async function sendObject(req: Request, res: Response, objectPath: string
     const file = await storage.getObjectEntityFile(objectPath);
     const [meta] = await file.getMetadata();
     const size = Number(meta.size ?? 0);
-    res.setHeader("Content-Type", (meta.contentType as string) || "application/octet-stream");
-    res.setHeader("Cache-Control", "private, max-age=3600");
+    for (const [key, value] of Object.entries(fileHeaders(meta.contentType, name, download))) res.setHeader(key, value);
     res.setHeader("Accept-Ranges", "bytes");
-    if (name) {
-      const safe = name.replace(/[^\w.\- ()]/g, "_");
-      res.setHeader("Content-Disposition", `${download ? "attachment" : "inline"}; filename="${safe}"`);
-    }
     const range = typeof req.headers.range === "string" ? /^bytes=(\d*)-(\d*)$/.exec(req.headers.range) : null;
     let start = 0;
     let end = size - 1;
@@ -64,12 +65,11 @@ export async function sendObject(req: Request, res: Response, objectPath: string
       res.end();
       return;
     }
-    const stream = file.createReadStream(range ? { start, end } : {});
-    stream.on("error", (err) => {
-      req.log.error({ err }, "Error streaming file");
-      res.destroy(err);
+    if (res.destroyed) return;
+    const stream = file.createReadStream({ decompress: false, ...(range ? { start, end } : {}) });
+    pipeline(stream, res, err => {
+      if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE") req.log.error({ err }, "Error streaming file");
     });
-    stream.pipe(res);
   } catch (error) {
     if (error instanceof ObjectNotFoundError) {
       res.status(404).json({ error: "File not found" });
@@ -84,9 +84,13 @@ function pathFromParam(raw: string | string[]) {
   return `/objects/${Array.isArray(raw) ? raw.join("/") : raw}`;
 }
 
-// Any signed-in person can open uploaded files (the /api router already requires sign-in).
 router.get("/storage/objects/*path", async (req: Request, res: Response) => {
-  await sendObject(req, res, pathFromParam(req.params.path), typeof req.query.name === "string" ? req.query.name : undefined, !!req.query.download);
+  const path = pathFromParam(req.params.path);
+  if (!canRead(getMe(req), await references(path))) {
+    res.status(404).json({ error: "File not found" });
+    return;
+  }
+  await sendObject(req, res, path, typeof req.query.name === "string" ? req.query.name : undefined, !!req.query.download);
 });
 
 export default router;

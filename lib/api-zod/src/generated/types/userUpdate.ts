@@ -23,4 +23,9 @@ export interface UserUpdate {
      * @nullable
      */
   icId?: number | null;
+  /**
+     * Active OJT trainer; null to clear
+     * @nullable
+     */
+  trainerId?: number | null;
 }

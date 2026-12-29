@@ -34,10 +34,12 @@ export function Checklist({
   checked,
   editable,
   onToggle,
+  evidence,
 }: {
   items: OjtItem[];
   checked: string[];
   editable: boolean;
+  evidence?: (id: string) => React.ReactNode;
   onToggle?: (key: string) => void;
 }) {
   const set = new Set(checked);
@@ -80,6 +82,7 @@ export function Checklist({
                       <Tick on={on} />
                       <span className={cn(on && !editable && "text-foreground")}>{s}</span>
                     </button>
+                    {evidence?.(key)}
                   </li>
                 );
               })}

@@ -8,6 +8,49 @@
 import * as zod from 'zod';
 
 
+export const GetAttendanceQueryParams = zod.object({
+  "day": zod.coerce.string(),
+  "stage": zod.enum(['ojt', 'production'])
+})
+
+export const GetAttendanceResponse = zod.object({
+  "canEdit": zod.boolean(),
+  "records": zod.array(zod.object({
+  "userId": zod.int(),
+  "name": zod.string(),
+  "foCode": zod.string(),
+  "city": zod.string(),
+  "status": zod.string(),
+  "evidence": zod.string(),
+  "manual": zod.boolean(),
+  "history": zod.array(zod.object({
+  "editor": zod.string(),
+  "time": zod.string(),
+  "status": zod.string(),
+  "reason": zod.string()
+}))
+}))
+})
+
+
+export const correctAttendanceBodyUserIdMin = 1;
+
+export const correctAttendanceBodyReasonMin = 1;
+export const correctAttendanceBodyReasonMax = 300;
+
+
+
+export const CorrectAttendanceBody = zod.object({
+  "userId": zod.int().min(correctAttendanceBodyUserIdMin),
+  "day": zod.string(),
+  "stage": zod.enum(['ojt', 'production']),
+  "status": zod.enum(['Present', 'Absent', 'Leave', 'Half day', 'Weekly off', 'auto']),
+  "reason": zod.string().min(correctAttendanceBodyReasonMin).max(correctAttendanceBodyReasonMax)
+})
+
+export const CorrectAttendanceResponse = zod.void()
+
+
 /**
  * @summary Health check
  */
@@ -18,6 +61,19 @@ export const HealthCheckResponse = zod.object({
   "missingTables": zod.array(zod.string()).optional(),
   "missingColumns": zod.array(zod.string()).optional().describe('"table.column" entries missing from tables that exist')
 }).describe('Startup comparison of the database against the code\'s schema (read-only).')
+})
+
+
+/**
+ * @summary Request a one-time email code or submit it to sign in
+ */
+export const EmailLoginBody = zod.object({
+  "email": zod.string(),
+  "code": zod.string().optional()
+})
+
+export const EmailLoginResponse = zod.object({
+  "status": zod.enum(['code_sent', 'signed_in'])
 })
 
 
@@ -42,6 +98,7 @@ export const GetMeResponse = zod.object({
   "heldAt": zod.coerce.date().nullish(),
   "shadowingFoName": zod.string().nullish(),
   "icId": zod.int().nullish().describe('The FO\'s in-charge (a supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('OJT trainer, independent of IC'),
   "mustChangePassword": zod.boolean().optional().describe('Must choose a new password before using the app'),
   "hasPassword": zod.boolean().optional().describe('Whether a password is set (people list only)'),
   "tempPassword": zod.string().optional().describe('Temporary password, returned once when the person is created'),
@@ -76,6 +133,7 @@ export const ListUsersResponseItem = zod.object({
   "heldAt": zod.coerce.date().nullish(),
   "shadowingFoName": zod.string().nullish(),
   "icId": zod.int().nullish().describe('The FO\'s in-charge (a supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('OJT trainer, independent of IC'),
   "mustChangePassword": zod.boolean().optional().describe('Must choose a new password before using the app'),
   "hasPassword": zod.boolean().optional().describe('Whether a password is set (people list only)'),
   "tempPassword": zod.string().optional().describe('Temporary password, returned once when the person is created'),
@@ -110,6 +168,7 @@ export const CreateUserBody = zod.object({
   "stage": zod.enum(['ojt', 'production']).optional(),
   "shadowingFoName": zod.string().optional(),
   "icId": zod.int().nullish().describe('FO\'s in-charge (supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('Active OJT trainer (admin only)'),
   "actorId": zod.int()
 })
 
@@ -130,6 +189,7 @@ export const CreateUserResponse = zod.object({
   "heldAt": zod.coerce.date().nullish(),
   "shadowingFoName": zod.string().nullish(),
   "icId": zod.int().nullish().describe('The FO\'s in-charge (a supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('OJT trainer, independent of IC'),
   "mustChangePassword": zod.boolean().optional().describe('Must choose a new password before using the app'),
   "hasPassword": zod.boolean().optional().describe('Whether a password is set (people list only)'),
   "tempPassword": zod.string().optional().describe('Temporary password, returned once when the person is created'),
@@ -184,6 +244,7 @@ export const CreateUsersBulkResponse = zod.object({
   "heldAt": zod.coerce.date().nullish(),
   "shadowingFoName": zod.string().nullish(),
   "icId": zod.int().nullish().describe('The FO\'s in-charge (a supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('OJT trainer, independent of IC'),
   "mustChangePassword": zod.boolean().optional().describe('Must choose a new password before using the app'),
   "hasPassword": zod.boolean().optional().describe('Whether a password is set (people list only)'),
   "tempPassword": zod.string().optional().describe('Temporary password, returned once when the person is created'),
@@ -241,6 +302,7 @@ export const UpdateUsersBulkResponse = zod.object({
   "heldAt": zod.coerce.date().nullish(),
   "shadowingFoName": zod.string().nullish(),
   "icId": zod.int().nullish().describe('The FO\'s in-charge (a supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('OJT trainer, independent of IC'),
   "mustChangePassword": zod.boolean().optional().describe('Must choose a new password before using the app'),
   "hasPassword": zod.boolean().optional().describe('Whether a password is set (people list only)'),
   "tempPassword": zod.string().optional().describe('Temporary password, returned once when the person is created'),
@@ -281,6 +343,7 @@ export const GetUserResponse = zod.object({
   "heldAt": zod.coerce.date().nullish(),
   "shadowingFoName": zod.string().nullish(),
   "icId": zod.int().nullish().describe('The FO\'s in-charge (a supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('OJT trainer, independent of IC'),
   "mustChangePassword": zod.boolean().optional().describe('Must choose a new password before using the app'),
   "hasPassword": zod.boolean().optional().describe('Whether a password is set (people list only)'),
   "tempPassword": zod.string().optional().describe('Temporary password, returned once when the person is created'),
@@ -315,7 +378,8 @@ export const UpdateUserBody = zod.object({
   "language": zod.enum(['en', 'hi', 'kn', 'te', 'mr']).optional(),
   "role": zod.enum(['admin', 'supervisor', 'trainer', 'qa', 'viewer', 'fo']).optional(),
   "shadowingFoName": zod.string().optional(),
-  "icId": zod.int().nullish().describe('FO\'s in-charge (supervisor or trainer); null to clear')
+  "icId": zod.int().nullish().describe('FO\'s in-charge (supervisor or trainer); null to clear'),
+  "trainerId": zod.int().nullish().describe('Active OJT trainer; null to clear')
 })
 
 export const UpdateUserResponse = zod.object({
@@ -335,6 +399,7 @@ export const UpdateUserResponse = zod.object({
   "heldAt": zod.coerce.date().nullish(),
   "shadowingFoName": zod.string().nullish(),
   "icId": zod.int().nullish().describe('The FO\'s in-charge (a supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('OJT trainer, independent of IC'),
   "mustChangePassword": zod.boolean().optional().describe('Must choose a new password before using the app'),
   "hasPassword": zod.boolean().optional().describe('Whether a password is set (people list only)'),
   "tempPassword": zod.string().optional().describe('Temporary password, returned once when the person is created'),
@@ -386,6 +451,8 @@ export const SetUserStageParams = zod.object({
 })
 
 export const SetUserStageBody = zod.object({
+  "adminOverride": zod.boolean().optional().describe('Explicit admin confirmation to waive Production requirements'),
+  "returnMode": zod.enum(['resume', 'restart']).optional().describe('Required when returning to OJT'),
   "stage": zod.enum(['ojt', 'production']),
   "actorId": zod.int()
 })
@@ -407,6 +474,7 @@ export const SetUserStageResponse = zod.object({
   "heldAt": zod.coerce.date().nullish(),
   "shadowingFoName": zod.string().nullish(),
   "icId": zod.int().nullish().describe('The FO\'s in-charge (a supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('OJT trainer, independent of IC'),
   "mustChangePassword": zod.boolean().optional().describe('Must choose a new password before using the app'),
   "hasPassword": zod.boolean().optional().describe('Whether a password is set (people list only)'),
   "tempPassword": zod.string().optional().describe('Temporary password, returned once when the person is created'),
@@ -453,6 +521,7 @@ export const HoldUserResponse = zod.object({
   "heldAt": zod.coerce.date().nullish(),
   "shadowingFoName": zod.string().nullish(),
   "icId": zod.int().nullish().describe('The FO\'s in-charge (a supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('OJT trainer, independent of IC'),
   "mustChangePassword": zod.boolean().optional().describe('Must choose a new password before using the app'),
   "hasPassword": zod.boolean().optional().describe('Whether a password is set (people list only)'),
   "tempPassword": zod.string().optional().describe('Temporary password, returned once when the person is created'),
@@ -494,6 +563,7 @@ export const ReleaseUserResponse = zod.object({
   "heldAt": zod.coerce.date().nullish(),
   "shadowingFoName": zod.string().nullish(),
   "icId": zod.int().nullish().describe('The FO\'s in-charge (a supervisor or trainer)'),
+  "trainerId": zod.int().nullish().describe('OJT trainer, independent of IC'),
   "mustChangePassword": zod.boolean().optional().describe('Must choose a new password before using the app'),
   "hasPassword": zod.boolean().optional().describe('Whether a password is set (people list only)'),
   "tempPassword": zod.string().optional().describe('Temporary password, returned once when the person is created'),
@@ -557,6 +627,22 @@ export const GetOjtProgressParams = zod.object({
   "userId": zod.coerce.number().int()
 })
 
+export const getOjtProgressResponseEvidenceItemOneAttemptNumberMin = 1;
+
+export const getOjtProgressResponseEvidenceItemOneDayNumberMin = 1;
+export const getOjtProgressResponseEvidenceItemOneDayNumberMax = 5;
+
+export const getOjtProgressResponseEvidenceItemOneSubcheckIdMin = 1;
+export const getOjtProgressResponseEvidenceItemOneSubcheckIdMax = 128;
+
+export const getOjtProgressResponseEvidenceItemOneNameMin = 1;
+export const getOjtProgressResponseEvidenceItemOneNameMax = 255;
+
+export const getOjtProgressResponseEvidenceItemOneSizeMin = 1;
+export const getOjtProgressResponseEvidenceItemOneSizeMax = 524288000;
+
+
+
 export const GetOjtProgressResponse = zod.object({
   "userId": zod.int(),
   "days": zod.array(zod.object({
@@ -580,6 +666,19 @@ export const GetOjtProgressResponse = zod.object({
   "reviewedAt": zod.coerce.date().nullish(),
   "reviewerName": zod.string().nullish()
 })),
+  "attemptNumber": zod.int(),
+  "evidence": zod.array(zod.object({
+  "id": zod.uuid(),
+  "attemptNumber": zod.int().min(getOjtProgressResponseEvidenceItemOneAttemptNumberMin),
+  "dayNumber": zod.int().min(getOjtProgressResponseEvidenceItemOneDayNumberMin).max(getOjtProgressResponseEvidenceItemOneDayNumberMax),
+  "subcheckId": zod.string().min(getOjtProgressResponseEvidenceItemOneSubcheckIdMin).max(getOjtProgressResponseEvidenceItemOneSubcheckIdMax),
+  "name": zod.string().min(getOjtProgressResponseEvidenceItemOneNameMin).max(getOjtProgressResponseEvidenceItemOneNameMax),
+  "contentType": zod.string(),
+  "size": zod.int().min(getOjtProgressResponseEvidenceItemOneSizeMin).max(getOjtProgressResponseEvidenceItemOneSizeMax)
+}).and(zod.object({
+  "label": zod.string(),
+  "ready": zod.boolean()
+}))),
   "approvedCount": zod.int(),
   "currentDay": zod.int().describe('Lowest day not yet approved (6 when all approved)'),
   "ojtComplete": zod.boolean(),
@@ -597,7 +696,7 @@ export const GetOjtProgressResponse = zod.object({
   "id": zod.int(),
   "attemptNumber": zod.int(),
   "averagePercent": zod.number(),
-  "result": zod.enum(['pass', 'retraining', 'fail']),
+  "result": zod.enum(['pass', 'retraining', 'fail', 'admin_restart']),
   "createdAt": zod.coerce.date(),
   "days": zod.array(zod.object({
   "dayNumber": zod.int(),
@@ -618,6 +717,66 @@ export const GetOjtProgressResponse = zod.object({
 })
 
 
+export const StartOjtEvidenceParams = zod.object({
+  "userId": zod.coerce.number().int()
+})
+
+export const startOjtEvidenceBodyAttemptNumberMin = 1;
+
+export const startOjtEvidenceBodyDayNumberMin = 1;
+export const startOjtEvidenceBodyDayNumberMax = 5;
+
+export const startOjtEvidenceBodySubcheckIdMin = 1;
+export const startOjtEvidenceBodySubcheckIdMax = 128;
+
+export const startOjtEvidenceBodyNameMin = 1;
+export const startOjtEvidenceBodyNameMax = 255;
+
+export const startOjtEvidenceBodySizeMin = 1;
+export const startOjtEvidenceBodySizeMax = 524288000;
+
+
+
+export const StartOjtEvidenceBody = zod.object({
+  "id": zod.uuid(),
+  "attemptNumber": zod.int().min(startOjtEvidenceBodyAttemptNumberMin),
+  "dayNumber": zod.int().min(startOjtEvidenceBodyDayNumberMin).max(startOjtEvidenceBodyDayNumberMax),
+  "subcheckId": zod.string().min(startOjtEvidenceBodySubcheckIdMin).max(startOjtEvidenceBodySubcheckIdMax),
+  "name": zod.string().min(startOjtEvidenceBodyNameMin).max(startOjtEvidenceBodyNameMax),
+  "contentType": zod.string(),
+  "size": zod.int().min(startOjtEvidenceBodySizeMin).max(startOjtEvidenceBodySizeMax)
+})
+
+export const StartOjtEvidenceResponse = zod.object({
+  "ready": zod.boolean(),
+  "uploadURL": zod.string().optional()
+})
+
+
+export const OpenOjtEvidenceParams = zod.object({
+  "userId": zod.coerce.number().int(),
+  "id": zod.uuid()
+})
+
+export const OpenOjtEvidenceResponse = zod.unknown()
+
+
+export const FinishOjtEvidenceParams = zod.object({
+  "userId": zod.coerce.number().int(),
+  "id": zod.uuid()
+})
+
+export const FinishOjtEvidenceResponse = zod.void()
+
+
+export const RemoveOjtEvidenceParams = zod.object({
+  "userId": zod.coerce.number().int(),
+  "id": zod.uuid()
+})
+
+export const RemoveOjtEvidenceResponse = zod.void()
+
+
 /**
  * @summary Save which sub-checks are ticked for a day (only for unlocked, editable days)
  */
@@ -626,8 +785,14 @@ export const UpdateOjtDayChecksParams = zod.object({
   "dayNumber": zod.coerce.number().int()
 })
 
+export const updateOjtDayChecksBodyCheckedItemMax = 128;
+
+export const updateOjtDayChecksBodyCheckedMax = 512;
+
+
+
 export const UpdateOjtDayChecksBody = zod.object({
-  "checked": zod.array(zod.string())
+  "checked": zod.array(zod.string().max(updateOjtDayChecksBodyCheckedItemMax)).max(updateOjtDayChecksBodyCheckedMax)
 })
 
 export const UpdateOjtDayChecksResponse = zod.object({
@@ -748,6 +913,16 @@ export const GetOjtHistoryResponse = zod.array(GetOjtHistoryResponseItem)
 /**
  * @summary The final OJT quiz (answers hidden)
  */
+export const getOjtFinalQuizResponseAudienceUserIdsMax = 2000;
+
+export const getOjtFinalQuizResponseAudienceIcIdsMax = 2000;
+
+export const getOjtFinalQuizResponseAudienceCitiesItemMax = 128;
+
+export const getOjtFinalQuizResponseAudienceCitiesMax = 2000;
+
+
+
 export const GetOjtFinalQuizResponse = zod.object({
   "id": zod.int(),
   "title": zod.string(),
@@ -771,9 +946,9 @@ export const GetOjtFinalQuizResponse = zod.object({
 })).optional().describe('Other-language versions (English is the main one above)'),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(getOjtFinalQuizResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(getOjtFinalQuizResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(getOjtFinalQuizResponseAudienceCitiesItemMax)).max(getOjtFinalQuizResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
@@ -789,6 +964,16 @@ export const ListQuizzesQueryParams = zod.object({
   "userId": zod.coerce.number().int().optional()
 })
 
+export const listQuizzesResponseAudienceUserIdsMax = 2000;
+
+export const listQuizzesResponseAudienceIcIdsMax = 2000;
+
+export const listQuizzesResponseAudienceCitiesItemMax = 128;
+
+export const listQuizzesResponseAudienceCitiesMax = 2000;
+
+
+
 export const ListQuizzesResponseItem = zod.object({
   "id": zod.int(),
   "title": zod.string(),
@@ -799,9 +984,9 @@ export const ListQuizzesResponseItem = zod.object({
   "languages": zod.array(zod.enum(['hi', 'kn', 'te', 'mr']).describe('Languages a content version can be in (English is the main version)')).optional().describe('Other-language versions this quiz has'),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(listQuizzesResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(listQuizzesResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(listQuizzesResponseAudienceCitiesItemMax)).max(listQuizzesResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
@@ -819,56 +1004,92 @@ export const ListQuizzesResponse = zod.array(ListQuizzesResponseItem)
  * @summary Publish a standalone quiz (no update attached)
  */
 export const createQuizBodyTitleMin = 1;
+export const createQuizBodyTitleMax = 300;
+
+export const createQuizBodyDescriptionMax = 10000;
 
 export const createQuizBodyPassMarkMin = 0;
 export const createQuizBodyPassMarkMax = 100;
 
 export const createQuizBodyQuestionsItemQuestionMin = 1;
+export const createQuizBodyQuestionsItemQuestionMax = 4000;
+
+export const createQuizBodyQuestionsItemOptionsItemMax = 2000;
 
 export const createQuizBodyQuestionsItemOptionsMin = 2;
+export const createQuizBodyQuestionsItemOptionsMax = 16;
 
 export const createQuizBodyQuestionsMin = 1;
+export const createQuizBodyQuestionsMax = 200;
 
 export const createQuizBodyVersionsItemTitleMin = 1;
+export const createQuizBodyVersionsItemTitleMax = 300;
+
+export const createQuizBodyVersionsItemDescriptionMax = 10000;
 
 export const createQuizBodyVersionsItemQuestionsItemQuestionMin = 1;
+export const createQuizBodyVersionsItemQuestionsItemQuestionMax = 4000;
+
+export const createQuizBodyVersionsItemQuestionsItemOptionsItemMax = 2000;
 
 export const createQuizBodyVersionsItemQuestionsItemOptionsMin = 2;
+export const createQuizBodyVersionsItemQuestionsItemOptionsMax = 16;
 
 export const createQuizBodyVersionsItemQuestionsMin = 1;
+export const createQuizBodyVersionsItemQuestionsMax = 200;
+
+export const createQuizBodyVersionsMax = 4;
+
+export const createQuizBodyAudienceUserIdsMax = 2000;
+
+export const createQuizBodyAudienceIcIdsMax = 2000;
+
+export const createQuizBodyAudienceCitiesItemMax = 128;
+
+export const createQuizBodyAudienceCitiesMax = 2000;
 
 
 
 export const CreateQuizBody = zod.object({
-  "title": zod.string().min(createQuizBodyTitleMin),
-  "description": zod.string().optional(),
+  "title": zod.string().min(createQuizBodyTitleMin).max(createQuizBodyTitleMax),
+  "description": zod.string().max(createQuizBodyDescriptionMax).optional(),
   "passMark": zod.int().min(createQuizBodyPassMarkMin).max(createQuizBodyPassMarkMax),
   "allowRetake": zod.boolean(),
   "questions": zod.array(zod.object({
-  "question": zod.string().min(createQuizBodyQuestionsItemQuestionMin),
-  "options": zod.array(zod.string()).min(createQuizBodyQuestionsItemOptionsMin),
+  "question": zod.string().min(createQuizBodyQuestionsItemQuestionMin).max(createQuizBodyQuestionsItemQuestionMax),
+  "options": zod.array(zod.string().max(createQuizBodyQuestionsItemOptionsItemMax)).min(createQuizBodyQuestionsItemOptionsMin).max(createQuizBodyQuestionsItemOptionsMax),
   "correctIndex": zod.int()
-})).min(createQuizBodyQuestionsMin),
+})).min(createQuizBodyQuestionsMin).max(createQuizBodyQuestionsMax),
   "versions": zod.array(zod.object({
   "language": zod.enum(['hi', 'kn', 'te', 'mr']).describe('Languages a content version can be in (English is the main version)'),
-  "title": zod.string().min(createQuizBodyVersionsItemTitleMin),
-  "description": zod.string().optional(),
+  "title": zod.string().min(createQuizBodyVersionsItemTitleMin).max(createQuizBodyVersionsItemTitleMax),
+  "description": zod.string().max(createQuizBodyVersionsItemDescriptionMax).optional(),
   "questions": zod.array(zod.object({
-  "question": zod.string().min(createQuizBodyVersionsItemQuestionsItemQuestionMin),
-  "options": zod.array(zod.string()).min(createQuizBodyVersionsItemQuestionsItemOptionsMin),
+  "question": zod.string().min(createQuizBodyVersionsItemQuestionsItemQuestionMin).max(createQuizBodyVersionsItemQuestionsItemQuestionMax),
+  "options": zod.array(zod.string().max(createQuizBodyVersionsItemQuestionsItemOptionsItemMax)).min(createQuizBodyVersionsItemQuestionsItemOptionsMin).max(createQuizBodyVersionsItemQuestionsItemOptionsMax),
   "correctIndex": zod.int()
-})).min(createQuizBodyVersionsItemQuestionsMin)
-})).optional(),
+})).min(createQuizBodyVersionsItemQuestionsMin).max(createQuizBodyVersionsItemQuestionsMax)
+})).max(createQuizBodyVersionsMax).optional(),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(createQuizBodyAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(createQuizBodyAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(createQuizBodyAudienceCitiesItemMax)).max(createQuizBodyAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
   "actorId": zod.int()
 })
+
+export const createQuizResponseAudienceUserIdsMax = 2000;
+
+export const createQuizResponseAudienceIcIdsMax = 2000;
+
+export const createQuizResponseAudienceCitiesItemMax = 128;
+
+export const createQuizResponseAudienceCitiesMax = 2000;
+
+
 
 export const CreateQuizResponse = zod.object({
   "id": zod.int(),
@@ -893,9 +1114,9 @@ export const CreateQuizResponse = zod.object({
 })).optional().describe('Other-language versions (English is the main one above)'),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(createQuizResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(createQuizResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(createQuizResponseAudienceCitiesItemMax)).max(createQuizResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
@@ -907,6 +1128,16 @@ export const CreateQuizResponse = zod.object({
 export const GetQuizParams = zod.object({
   "quizId": zod.coerce.number().int()
 })
+
+export const getQuizResponseAudienceUserIdsMax = 2000;
+
+export const getQuizResponseAudienceIcIdsMax = 2000;
+
+export const getQuizResponseAudienceCitiesItemMax = 128;
+
+export const getQuizResponseAudienceCitiesMax = 2000;
+
+
 
 export const GetQuizResponse = zod.object({
   "id": zod.int(),
@@ -931,14 +1162,35 @@ export const GetQuizResponse = zod.object({
 })).optional().describe('Other-language versions (English is the main one above)'),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(getQuizResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(getQuizResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(getQuizResponseAudienceCitiesItemMax)).max(getQuizResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
   "recipientIds": zod.array(zod.int()).nullish().describe('The FOs it was sent to (staff only; null = every FO)'),
   "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Get the signed-in reader's status for one assigned standalone quiz
+ */
+export const GetQuizStatusParams = zod.object({
+  "quizId": zod.coerce.number().int()
+})
+
+export const GetQuizStatusResponse = zod.object({
+  "id": zod.int(),
+  "title": zod.string(),
+  "description": zod.string().nullable(),
+  "kind": zod.enum(['standalone']),
+  "supervisors": zod.boolean(),
+  "passMark": zod.int(),
+  "allowRetake": zod.boolean(),
+  "attemptCount": zod.int(),
+  "bestScore": zod.number().nullable(),
+  "passed": zod.boolean()
 })
 
 
@@ -950,34 +1202,46 @@ export const GetQuizVersionsParams = zod.object({
 })
 
 export const getQuizVersionsResponseQuestionsItemQuestionMin = 1;
+export const getQuizVersionsResponseQuestionsItemQuestionMax = 4000;
+
+export const getQuizVersionsResponseQuestionsItemOptionsItemMax = 2000;
 
 export const getQuizVersionsResponseQuestionsItemOptionsMin = 2;
+export const getQuizVersionsResponseQuestionsItemOptionsMax = 16;
 
 export const getQuizVersionsResponseVersionsItemTitleMin = 1;
+export const getQuizVersionsResponseVersionsItemTitleMax = 300;
+
+export const getQuizVersionsResponseVersionsItemDescriptionMax = 10000;
 
 export const getQuizVersionsResponseVersionsItemQuestionsItemQuestionMin = 1;
+export const getQuizVersionsResponseVersionsItemQuestionsItemQuestionMax = 4000;
+
+export const getQuizVersionsResponseVersionsItemQuestionsItemOptionsItemMax = 2000;
 
 export const getQuizVersionsResponseVersionsItemQuestionsItemOptionsMin = 2;
+export const getQuizVersionsResponseVersionsItemQuestionsItemOptionsMax = 16;
 
 export const getQuizVersionsResponseVersionsItemQuestionsMin = 1;
+export const getQuizVersionsResponseVersionsItemQuestionsMax = 200;
 
 
 
 export const GetQuizVersionsResponse = zod.object({
   "questions": zod.array(zod.object({
-  "question": zod.string().min(getQuizVersionsResponseQuestionsItemQuestionMin),
-  "options": zod.array(zod.string()).min(getQuizVersionsResponseQuestionsItemOptionsMin),
+  "question": zod.string().min(getQuizVersionsResponseQuestionsItemQuestionMin).max(getQuizVersionsResponseQuestionsItemQuestionMax),
+  "options": zod.array(zod.string().max(getQuizVersionsResponseQuestionsItemOptionsItemMax)).min(getQuizVersionsResponseQuestionsItemOptionsMin).max(getQuizVersionsResponseQuestionsItemOptionsMax),
   "correctIndex": zod.int()
 })).describe('The English questions with answers (to start a translation from)'),
   "versions": zod.array(zod.object({
   "language": zod.enum(['hi', 'kn', 'te', 'mr']).describe('Languages a content version can be in (English is the main version)'),
-  "title": zod.string().min(getQuizVersionsResponseVersionsItemTitleMin),
-  "description": zod.string().optional(),
+  "title": zod.string().min(getQuizVersionsResponseVersionsItemTitleMin).max(getQuizVersionsResponseVersionsItemTitleMax),
+  "description": zod.string().max(getQuizVersionsResponseVersionsItemDescriptionMax).optional(),
   "questions": zod.array(zod.object({
-  "question": zod.string().min(getQuizVersionsResponseVersionsItemQuestionsItemQuestionMin),
-  "options": zod.array(zod.string()).min(getQuizVersionsResponseVersionsItemQuestionsItemOptionsMin),
+  "question": zod.string().min(getQuizVersionsResponseVersionsItemQuestionsItemQuestionMin).max(getQuizVersionsResponseVersionsItemQuestionsItemQuestionMax),
+  "options": zod.array(zod.string().max(getQuizVersionsResponseVersionsItemQuestionsItemOptionsItemMax)).min(getQuizVersionsResponseVersionsItemQuestionsItemOptionsMin).max(getQuizVersionsResponseVersionsItemQuestionsItemOptionsMax),
   "correctIndex": zod.int()
-})).min(getQuizVersionsResponseVersionsItemQuestionsMin)
+})).min(getQuizVersionsResponseVersionsItemQuestionsMin).max(getQuizVersionsResponseVersionsItemQuestionsMax)
 }))
 })
 
@@ -990,27 +1254,47 @@ export const SetQuizVersionsParams = zod.object({
 })
 
 export const setQuizVersionsBodyVersionsItemTitleMin = 1;
+export const setQuizVersionsBodyVersionsItemTitleMax = 300;
+
+export const setQuizVersionsBodyVersionsItemDescriptionMax = 10000;
 
 export const setQuizVersionsBodyVersionsItemQuestionsItemQuestionMin = 1;
+export const setQuizVersionsBodyVersionsItemQuestionsItemQuestionMax = 4000;
+
+export const setQuizVersionsBodyVersionsItemQuestionsItemOptionsItemMax = 2000;
 
 export const setQuizVersionsBodyVersionsItemQuestionsItemOptionsMin = 2;
+export const setQuizVersionsBodyVersionsItemQuestionsItemOptionsMax = 16;
 
 export const setQuizVersionsBodyVersionsItemQuestionsMin = 1;
+export const setQuizVersionsBodyVersionsItemQuestionsMax = 200;
+
+export const setQuizVersionsBodyVersionsMax = 4;
 
 
 
 export const SetQuizVersionsBody = zod.object({
   "versions": zod.array(zod.object({
   "language": zod.enum(['hi', 'kn', 'te', 'mr']).describe('Languages a content version can be in (English is the main version)'),
-  "title": zod.string().min(setQuizVersionsBodyVersionsItemTitleMin),
-  "description": zod.string().optional(),
+  "title": zod.string().min(setQuizVersionsBodyVersionsItemTitleMin).max(setQuizVersionsBodyVersionsItemTitleMax),
+  "description": zod.string().max(setQuizVersionsBodyVersionsItemDescriptionMax).optional(),
   "questions": zod.array(zod.object({
-  "question": zod.string().min(setQuizVersionsBodyVersionsItemQuestionsItemQuestionMin),
-  "options": zod.array(zod.string()).min(setQuizVersionsBodyVersionsItemQuestionsItemOptionsMin),
+  "question": zod.string().min(setQuizVersionsBodyVersionsItemQuestionsItemQuestionMin).max(setQuizVersionsBodyVersionsItemQuestionsItemQuestionMax),
+  "options": zod.array(zod.string().max(setQuizVersionsBodyVersionsItemQuestionsItemOptionsItemMax)).min(setQuizVersionsBodyVersionsItemQuestionsItemOptionsMin).max(setQuizVersionsBodyVersionsItemQuestionsItemOptionsMax),
   "correctIndex": zod.int()
-})).min(setQuizVersionsBodyVersionsItemQuestionsMin)
-}))
+})).min(setQuizVersionsBodyVersionsItemQuestionsMin).max(setQuizVersionsBodyVersionsItemQuestionsMax)
+})).max(setQuizVersionsBodyVersionsMax)
 })
+
+export const setQuizVersionsResponseAudienceUserIdsMax = 2000;
+
+export const setQuizVersionsResponseAudienceIcIdsMax = 2000;
+
+export const setQuizVersionsResponseAudienceCitiesItemMax = 128;
+
+export const setQuizVersionsResponseAudienceCitiesMax = 2000;
+
+
 
 export const SetQuizVersionsResponse = zod.object({
   "id": zod.int(),
@@ -1035,9 +1319,9 @@ export const SetQuizVersionsResponse = zod.object({
 })).optional().describe('Other-language versions (English is the main one above)'),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(setQuizVersionsResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(setQuizVersionsResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(setQuizVersionsResponseAudienceCitiesItemMax)).max(setQuizVersionsResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
@@ -1053,10 +1337,14 @@ export const SubmitQuizAttemptParams = zod.object({
   "quizId": zod.coerce.number().int()
 })
 
+export const submitQuizAttemptBodyAnswersMax = 200;
+
+
+
 export const SubmitQuizAttemptBody = zod.object({
   "userId": zod.int(),
   "language": zod.enum(['en', 'hi', 'kn', 'te', 'mr']).optional(),
-  "answers": zod.array(zod.int())
+  "answers": zod.array(zod.int()).max(submitQuizAttemptBodyAnswersMax)
 })
 
 export const SubmitQuizAttemptResponse = zod.object({
@@ -1094,7 +1382,12 @@ export const ListUserAttemptsParams = zod.object({
   "userId": zod.coerce.number().int()
 })
 
+export const listUserAttemptsResponseRetakeWaitMsMin = 0;
+
+
+
 export const ListUserAttemptsResponseItem = zod.object({
+  "retakeWaitMs": zod.int().min(listUserAttemptsResponseRetakeWaitMsMin).describe('Milliseconds remaining in this attempt\'s cooldown at server response time.'),
   "id": zod.int(),
   "quizId": zod.int(),
   "quizTitle": zod.string(),
@@ -1148,6 +1441,16 @@ export const ListUpdatesQueryParams = zod.object({
   "userId": zod.coerce.number().int().optional()
 })
 
+export const listUpdatesResponseAudienceUserIdsMax = 2000;
+
+export const listUpdatesResponseAudienceIcIdsMax = 2000;
+
+export const listUpdatesResponseAudienceCitiesItemMax = 128;
+
+export const listUpdatesResponseAudienceCitiesMax = 2000;
+
+
+
 export const ListUpdatesResponseItem = zod.object({
   "id": zod.int(),
   "title": zod.string(),
@@ -1161,9 +1464,9 @@ export const ListUpdatesResponseItem = zod.object({
   "quizId": zod.int(),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(listUpdatesResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(listUpdatesResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(listUpdatesResponseAudienceCitiesItemMax)).max(listUpdatesResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
@@ -1228,16 +1531,37 @@ export const createUpdateBodyPassMarkMin = 0;
 export const createUpdateBodyPassMarkMax = 100;
 
 export const createUpdateBodyQuestionsItemQuestionMin = 1;
+export const createUpdateBodyQuestionsItemQuestionMax = 4000;
+
+export const createUpdateBodyQuestionsItemOptionsItemMax = 2000;
 
 export const createUpdateBodyQuestionsItemOptionsMin = 2;
+export const createUpdateBodyQuestionsItemOptionsMax = 16;
 
 export const createUpdateBodyQuestionsMin = 1;
+export const createUpdateBodyQuestionsMax = 200;
 
 export const createUpdateBodyVersionsItemTitleMin = 1;
 
 export const createUpdateBodyVersionsItemQuestionsItemQuestionMin = 1;
+export const createUpdateBodyVersionsItemQuestionsItemQuestionMax = 4000;
+
+export const createUpdateBodyVersionsItemQuestionsItemOptionsItemMax = 2000;
 
 export const createUpdateBodyVersionsItemQuestionsItemOptionsMin = 2;
+export const createUpdateBodyVersionsItemQuestionsItemOptionsMax = 16;
+
+export const createUpdateBodyVersionsItemQuestionsMax = 200;
+
+export const createUpdateBodyVersionsMax = 4;
+
+export const createUpdateBodyAudienceUserIdsMax = 2000;
+
+export const createUpdateBodyAudienceIcIdsMax = 2000;
+
+export const createUpdateBodyAudienceCitiesItemMax = 128;
+
+export const createUpdateBodyAudienceCitiesMax = 2000;
 
 
 
@@ -1250,32 +1574,42 @@ export const CreateUpdateBody = zod.object({
   "passMark": zod.int().min(createUpdateBodyPassMarkMin).max(createUpdateBodyPassMarkMax),
   "allowRetake": zod.boolean(),
   "questions": zod.array(zod.object({
-  "question": zod.string().min(createUpdateBodyQuestionsItemQuestionMin),
-  "options": zod.array(zod.string()).min(createUpdateBodyQuestionsItemOptionsMin),
+  "question": zod.string().min(createUpdateBodyQuestionsItemQuestionMin).max(createUpdateBodyQuestionsItemQuestionMax),
+  "options": zod.array(zod.string().max(createUpdateBodyQuestionsItemOptionsItemMax)).min(createUpdateBodyQuestionsItemOptionsMin).max(createUpdateBodyQuestionsItemOptionsMax),
   "correctIndex": zod.int()
-})).min(createUpdateBodyQuestionsMin),
+})).min(createUpdateBodyQuestionsMin).max(createUpdateBodyQuestionsMax),
   "versions": zod.array(zod.object({
   "language": zod.enum(['hi', 'kn', 'te', 'mr']).describe('Languages a content version can be in (English is the main version)'),
   "title": zod.string().min(createUpdateBodyVersionsItemTitleMin),
   "description": zod.string(),
   "body": zod.string(),
   "questions": zod.array(zod.object({
-  "question": zod.string().min(createUpdateBodyVersionsItemQuestionsItemQuestionMin),
-  "options": zod.array(zod.string()).min(createUpdateBodyVersionsItemQuestionsItemOptionsMin),
+  "question": zod.string().min(createUpdateBodyVersionsItemQuestionsItemQuestionMin).max(createUpdateBodyVersionsItemQuestionsItemQuestionMax),
+  "options": zod.array(zod.string().max(createUpdateBodyVersionsItemQuestionsItemOptionsItemMax)).min(createUpdateBodyVersionsItemQuestionsItemOptionsMin).max(createUpdateBodyVersionsItemQuestionsItemOptionsMax),
   "correctIndex": zod.int()
-})).optional().describe('The quiz in this language; leave empty to use the English quiz')
-})).optional(),
+})).max(createUpdateBodyVersionsItemQuestionsMax).optional().describe('The quiz in this language; leave empty to use the English quiz')
+})).max(createUpdateBodyVersionsMax).optional(),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(createUpdateBodyAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(createUpdateBodyAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(createUpdateBodyAudienceCitiesItemMax)).max(createUpdateBodyAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
   "libraryItemIds": zod.array(zod.int()).optional().describe('Library items to attach'),
   "actorId": zod.int()
 })
+
+export const createUpdateResponseAudienceUserIdsMax = 2000;
+
+export const createUpdateResponseAudienceIcIdsMax = 2000;
+
+export const createUpdateResponseAudienceCitiesItemMax = 128;
+
+export const createUpdateResponseAudienceCitiesMax = 2000;
+
+
 
 export const CreateUpdateResponse = zod.object({
   "id": zod.int(),
@@ -1290,9 +1624,9 @@ export const CreateUpdateResponse = zod.object({
   "quizId": zod.int(),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(createUpdateResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(createUpdateResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(createUpdateResponseAudienceCitiesItemMax)).max(createUpdateResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
@@ -1355,21 +1689,31 @@ export const GetUpdateVersionsParams = zod.object({
 })
 
 export const getUpdateVersionsResponseQuestionsItemQuestionMin = 1;
+export const getUpdateVersionsResponseQuestionsItemQuestionMax = 4000;
+
+export const getUpdateVersionsResponseQuestionsItemOptionsItemMax = 2000;
 
 export const getUpdateVersionsResponseQuestionsItemOptionsMin = 2;
+export const getUpdateVersionsResponseQuestionsItemOptionsMax = 16;
 
 export const getUpdateVersionsResponseVersionsItemTitleMin = 1;
 
 export const getUpdateVersionsResponseVersionsItemQuestionsItemQuestionMin = 1;
+export const getUpdateVersionsResponseVersionsItemQuestionsItemQuestionMax = 4000;
+
+export const getUpdateVersionsResponseVersionsItemQuestionsItemOptionsItemMax = 2000;
 
 export const getUpdateVersionsResponseVersionsItemQuestionsItemOptionsMin = 2;
+export const getUpdateVersionsResponseVersionsItemQuestionsItemOptionsMax = 16;
+
+export const getUpdateVersionsResponseVersionsItemQuestionsMax = 200;
 
 
 
 export const GetUpdateVersionsResponse = zod.object({
   "questions": zod.array(zod.object({
-  "question": zod.string().min(getUpdateVersionsResponseQuestionsItemQuestionMin),
-  "options": zod.array(zod.string()).min(getUpdateVersionsResponseQuestionsItemOptionsMin),
+  "question": zod.string().min(getUpdateVersionsResponseQuestionsItemQuestionMin).max(getUpdateVersionsResponseQuestionsItemQuestionMax),
+  "options": zod.array(zod.string().max(getUpdateVersionsResponseQuestionsItemOptionsItemMax)).min(getUpdateVersionsResponseQuestionsItemOptionsMin).max(getUpdateVersionsResponseQuestionsItemOptionsMax),
   "correctIndex": zod.int()
 })).describe('The English quiz questions with answers (to start a translation from)'),
   "versions": zod.array(zod.object({
@@ -1378,10 +1722,10 @@ export const GetUpdateVersionsResponse = zod.object({
   "description": zod.string(),
   "body": zod.string(),
   "questions": zod.array(zod.object({
-  "question": zod.string().min(getUpdateVersionsResponseVersionsItemQuestionsItemQuestionMin),
-  "options": zod.array(zod.string()).min(getUpdateVersionsResponseVersionsItemQuestionsItemOptionsMin),
+  "question": zod.string().min(getUpdateVersionsResponseVersionsItemQuestionsItemQuestionMin).max(getUpdateVersionsResponseVersionsItemQuestionsItemQuestionMax),
+  "options": zod.array(zod.string().max(getUpdateVersionsResponseVersionsItemQuestionsItemOptionsItemMax)).min(getUpdateVersionsResponseVersionsItemQuestionsItemOptionsMin).max(getUpdateVersionsResponseVersionsItemQuestionsItemOptionsMax),
   "correctIndex": zod.int()
-})).optional().describe('The quiz in this language; leave empty to use the English quiz')
+})).max(getUpdateVersionsResponseVersionsItemQuestionsMax).optional().describe('The quiz in this language; leave empty to use the English quiz')
 }))
 })
 
@@ -1396,8 +1740,16 @@ export const SetUpdateVersionsParams = zod.object({
 export const setUpdateVersionsBodyVersionsItemTitleMin = 1;
 
 export const setUpdateVersionsBodyVersionsItemQuestionsItemQuestionMin = 1;
+export const setUpdateVersionsBodyVersionsItemQuestionsItemQuestionMax = 4000;
+
+export const setUpdateVersionsBodyVersionsItemQuestionsItemOptionsItemMax = 2000;
 
 export const setUpdateVersionsBodyVersionsItemQuestionsItemOptionsMin = 2;
+export const setUpdateVersionsBodyVersionsItemQuestionsItemOptionsMax = 16;
+
+export const setUpdateVersionsBodyVersionsItemQuestionsMax = 200;
+
+export const setUpdateVersionsBodyVersionsMax = 4;
 
 
 
@@ -1408,12 +1760,22 @@ export const SetUpdateVersionsBody = zod.object({
   "description": zod.string(),
   "body": zod.string(),
   "questions": zod.array(zod.object({
-  "question": zod.string().min(setUpdateVersionsBodyVersionsItemQuestionsItemQuestionMin),
-  "options": zod.array(zod.string()).min(setUpdateVersionsBodyVersionsItemQuestionsItemOptionsMin),
+  "question": zod.string().min(setUpdateVersionsBodyVersionsItemQuestionsItemQuestionMin).max(setUpdateVersionsBodyVersionsItemQuestionsItemQuestionMax),
+  "options": zod.array(zod.string().max(setUpdateVersionsBodyVersionsItemQuestionsItemOptionsItemMax)).min(setUpdateVersionsBodyVersionsItemQuestionsItemOptionsMin).max(setUpdateVersionsBodyVersionsItemQuestionsItemOptionsMax),
   "correctIndex": zod.int()
-})).optional().describe('The quiz in this language; leave empty to use the English quiz')
-}))
+})).max(setUpdateVersionsBodyVersionsItemQuestionsMax).optional().describe('The quiz in this language; leave empty to use the English quiz')
+})).max(setUpdateVersionsBodyVersionsMax)
 })
+
+export const setUpdateVersionsResponseAudienceUserIdsMax = 2000;
+
+export const setUpdateVersionsResponseAudienceIcIdsMax = 2000;
+
+export const setUpdateVersionsResponseAudienceCitiesItemMax = 128;
+
+export const setUpdateVersionsResponseAudienceCitiesMax = 2000;
+
+
 
 export const SetUpdateVersionsResponse = zod.object({
   "id": zod.int(),
@@ -1428,9 +1790,9 @@ export const SetUpdateVersionsResponse = zod.object({
   "quizId": zod.int(),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(setUpdateVersionsResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(setUpdateVersionsResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(setUpdateVersionsResponseAudienceCitiesItemMax)).max(setUpdateVersionsResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
@@ -1493,6 +1855,16 @@ export const GetUserUpdateParams = zod.object({
   "updateId": zod.coerce.number().int()
 })
 
+export const getUserUpdateResponseAudienceUserIdsMax = 2000;
+
+export const getUserUpdateResponseAudienceIcIdsMax = 2000;
+
+export const getUserUpdateResponseAudienceCitiesItemMax = 128;
+
+export const getUserUpdateResponseAudienceCitiesMax = 2000;
+
+
+
 export const GetUserUpdateResponse = zod.object({
   "id": zod.int(),
   "title": zod.string(),
@@ -1506,9 +1878,9 @@ export const GetUserUpdateResponse = zod.object({
   "quizId": zod.int(),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(getUserUpdateResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(getUserUpdateResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(getUserUpdateResponseAudienceCitiesItemMax)).max(getUserUpdateResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
@@ -1574,6 +1946,16 @@ export const OpenUpdateBody = zod.object({
   "userId": zod.int()
 })
 
+export const openUpdateResponseAudienceUserIdsMax = 2000;
+
+export const openUpdateResponseAudienceIcIdsMax = 2000;
+
+export const openUpdateResponseAudienceCitiesItemMax = 128;
+
+export const openUpdateResponseAudienceCitiesMax = 2000;
+
+
+
 export const OpenUpdateResponse = zod.object({
   "id": zod.int(),
   "title": zod.string(),
@@ -1587,9 +1969,9 @@ export const OpenUpdateResponse = zod.object({
   "quizId": zod.int(),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(openUpdateResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(openUpdateResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(openUpdateResponseAudienceCitiesItemMax)).max(openUpdateResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
@@ -1655,6 +2037,16 @@ export const AcknowledgeUpdateBody = zod.object({
   "userId": zod.int()
 })
 
+export const acknowledgeUpdateResponseAudienceUserIdsMax = 2000;
+
+export const acknowledgeUpdateResponseAudienceIcIdsMax = 2000;
+
+export const acknowledgeUpdateResponseAudienceCitiesItemMax = 128;
+
+export const acknowledgeUpdateResponseAudienceCitiesMax = 2000;
+
+
+
 export const AcknowledgeUpdateResponse = zod.object({
   "id": zod.int(),
   "title": zod.string(),
@@ -1668,9 +2060,9 @@ export const AcknowledgeUpdateResponse = zod.object({
   "quizId": zod.int(),
   "audience": zod.object({
   "all": zod.boolean(),
-  "userIds": zod.array(zod.int()),
-  "icIds": zod.array(zod.int()),
-  "cities": zod.array(zod.string()),
+  "userIds": zod.array(zod.int()).max(acknowledgeUpdateResponseAudienceUserIdsMax),
+  "icIds": zod.array(zod.int()).max(acknowledgeUpdateResponseAudienceIcIdsMax),
+  "cities": zod.array(zod.string().max(acknowledgeUpdateResponseAudienceCitiesItemMax)).max(acknowledgeUpdateResponseAudienceCitiesMax),
   "stage": zod.union([zod.enum(['ojt', 'production']),zod.null()]).optional().describe('When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored.'),
   "supervisors": zod.boolean().optional().describe('Quiz for supervisors only (every supervisor; FOs never see it)')
 }).optional().describe('Who an update or quiz is sent to. all=true means every FO; otherwise the union of the picked FOs, FOs under the picked ICs and FOs in the picked cities.'),
@@ -1859,10 +2251,10 @@ export const createLibraryUploadsBodyFilesItemFileNameMin = 1;
 
 export const createLibraryUploadsBodyFilesItemFilePathMin = 1;
 
-export const createLibraryUploadsBodyFilesItemFileSizeMin = 0;
+export const createLibraryUploadsBodyFilesItemFileSizeMin = 1;
 
 export const createLibraryUploadsBodyFilesMin = 1;
-export const createLibraryUploadsBodyFilesMax = 500;
+export const createLibraryUploadsBodyFilesMax = 20;
 
 
 
@@ -1927,13 +2319,14 @@ export const DeleteLibraryItemResponse = zod.object({
  * @summary Cities, IC names, media items and file limits for rig media
  */
 export const GetRigMediaConfigResponse = zod.object({
+  "reviewerDriveEmail": zod.string().optional().describe('Verified reviewer Drive account for this session only'),
   "cities": zod.array(zod.object({
   "name": zod.string(),
   "driveFolderUrl": zod.string()
 })),
   "driveRootUrl": zod.string().describe('The Drive folder holding every city folder'),
   "bangaloreIcNames": zod.array(zod.string()),
-  "icNames": zod.record(zod.string(), zod.array(zod.string())).describe('IC names to suggest per city (Bangalore = fixed list; other cities = names used before)'),
+  "icNames": zod.record(zod.string(), zod.array(zod.string())).describe('Active supervisor names for FO uploads; staff filters also include historical names'),
   "mediaTypes": zod.array(zod.object({
   "key": zod.string(),
   "label": zod.string(),
@@ -1947,8 +2340,41 @@ export const GetRigMediaConfigResponse = zod.object({
 
 
 /**
+ * @summary Check reviewer write permissions using only Drive folder metadata
+ */
+export const checkRigDriveAccessBodyCityMin = 1;
+
+
+
+export const CheckRigDriveAccessBody = zod.object({
+  "city": zod.string().min(checkRigDriveAccessBodyCityMin).optional(),
+  "allCities": zod.boolean().optional().describe('Check every configured city instead of specifying a city')
+})
+
+export const CheckRigDriveAccessResponse = zod.object({
+  "city": zod.string().nullable(),
+  "results": zod.array(zod.object({
+  "city": zod.string(),
+  "status": zod.enum(['writable', 'denied', 'unavailable', 'reconnect'])
+})).optional()
+})
+
+
+/**
+ * @summary Invalidate the review queue on new submissions (EventSource)
+ */
+export const WatchRigUploadsResponse = zod.unknown()
+
+
+/**
  * @summary One-time upload URL for a rig media file (Production FOs)
  */
+export const requestRigMediaUploadUrlBodyCityMax = 128;
+
+export const requestRigMediaUploadUrlBodyIcNumberMax = 32;
+
+export const requestRigMediaUploadUrlBodyIcNameMin = 1;
+
 export const requestRigMediaUploadUrlBodyNameMin = 1;
 
 export const requestRigMediaUploadUrlBodySizeMin = 1;
@@ -1956,14 +2382,19 @@ export const requestRigMediaUploadUrlBodySizeMin = 1;
 
 
 export const RequestRigMediaUploadUrlBody = zod.object({
+  "city": zod.string().max(requestRigMediaUploadUrlBodyCityMax).optional(),
+  "icNumber": zod.string().max(requestRigMediaUploadUrlBodyIcNumberMax).optional(),
+  "icName": zod.string().min(requestRigMediaUploadUrlBodyIcNameMin),
   "mediaType": zod.string(),
   "name": zod.string().min(requestRigMediaUploadUrlBodyNameMin),
   "size": zod.int().min(requestRigMediaUploadUrlBodySizeMin),
+  "resumable": zod.boolean().optional(),
   "contentType": zod.string()
 })
 
 export const RequestRigMediaUploadUrlResponse = zod.object({
   "uploadURL": zod.string(),
+  "resumable": zod.boolean().optional(),
   "objectPath": zod.string()
 })
 
@@ -1993,7 +2424,7 @@ export const GetRigMediaStatusResponse = zod.object({
   "fileName": zod.string(),
   "contentType": zod.string(),
   "fileSize": zod.int(),
-  "status": zod.enum(['pending', 'saving', 'approved', 'rejected']),
+  "status": zod.enum(['pending', 'saving', 'approved', 'rejected', 'expired']),
   "reviewNote": zod.string().nullable(),
   "reviewedByName": zod.string().nullable(),
   "reviewedAt": zod.coerce.date().nullable(),
@@ -2011,6 +2442,46 @@ export const GetRigMediaStatusResponse = zod.object({
   "missing": zod.array(zod.string()),
   "penalty": zod.int()
 }),zod.null()])
+})
+
+
+/**
+ * @summary The signed-in Production FO’s own photos and videos across rig days
+ */
+export const getMyRigHistoryQueryOffsetMin = 0;
+
+
+
+export const GetMyRigHistoryQueryParams = zod.object({
+  "date": zod.coerce.string().optional(),
+  "offset": zod.coerce.number().int().min(getMyRigHistoryQueryOffsetMin).optional()
+})
+
+export const GetMyRigHistoryResponse = zod.object({
+  "items": zod.array(zod.object({
+  "id": zod.int(),
+  "foName": zod.string(),
+  "city": zod.string(),
+  "shift": zod.enum(['day', 'night']),
+  "icNumber": zod.string(),
+  "icName": zod.string().nullable(),
+  "mediaType": zod.string(),
+  "mediaLabel": zod.string(),
+  "kind": zod.enum(['video', 'photo']),
+  "dateFolder": zod.string(),
+  "fileName": zod.string(),
+  "contentType": zod.string(),
+  "fileSize": zod.int(),
+  "status": zod.enum(['pending', 'saving', 'approved', 'rejected', 'expired']),
+  "reviewNote": zod.string().nullable(),
+  "reviewedByName": zod.string().nullable(),
+  "reviewedAt": zod.coerce.date().nullable(),
+  "driveLink": zod.string().nullable(),
+  "driveError": zod.string().nullable(),
+  "hasFile": zod.boolean(),
+  "createdAt": zod.coerce.date()
+})),
+  "hasMore": zod.boolean()
 })
 
 
@@ -2039,7 +2510,7 @@ export const GetMyRigsResponse = zod.object({
   "fileName": zod.string(),
   "contentType": zod.string(),
   "fileSize": zod.int(),
-  "status": zod.enum(['pending', 'saving', 'approved', 'rejected']),
+  "status": zod.enum(['pending', 'saving', 'approved', 'rejected', 'expired']),
   "reviewNote": zod.string().nullable(),
   "reviewedByName": zod.string().nullable(),
   "reviewedAt": zod.coerce.date().nullable(),
@@ -2147,7 +2618,12 @@ export const GetRigPenaltiesResponse = zod.object({
 /**
  * @summary Rig media uploads to review (QA and admins)
  */
+export const listRigMediaQueryOffsetMin = 0;
+
+
+
 export const ListRigMediaQueryParams = zod.object({
+  "offset": zod.coerce.number().int().min(listRigMediaQueryOffsetMin).optional().describe('Skip this many matching submissions'),
   "city": zod.coerce.string().optional(),
   "status": zod.enum(['pending', 'approved', 'rejected', 'all']).optional(),
   "date": zod.coerce.string().optional(),
@@ -2170,7 +2646,7 @@ export const ListRigMediaResponse = zod.object({
   "fileName": zod.string(),
   "contentType": zod.string(),
   "fileSize": zod.int(),
-  "status": zod.enum(['pending', 'saving', 'approved', 'rejected']),
+  "status": zod.enum(['pending', 'saving', 'approved', 'rejected', 'expired']),
   "reviewNote": zod.string().nullable(),
   "reviewedByName": zod.string().nullable(),
   "reviewedAt": zod.coerce.date().nullable(),
@@ -2193,6 +2669,8 @@ export const ListRigMediaResponse = zod.object({
 /**
  * @summary Send an uploaded rig media file for approval (Production FOs)
  */
+export const createRigMediaBodyIcNameMin = 1;
+
 export const createRigMediaBodyFileNameMin = 1;
 
 
@@ -2201,7 +2679,7 @@ export const CreateRigMediaBody = zod.object({
   "city": zod.string(),
   "shift": zod.enum(['day', 'night']),
   "icNumber": zod.string(),
-  "icName": zod.string().nullish(),
+  "icName": zod.string().min(createRigMediaBodyIcNameMin),
   "mediaType": zod.string(),
   "objectPath": zod.string(),
   "fileName": zod.string().min(createRigMediaBodyFileNameMin),
@@ -2222,7 +2700,7 @@ export const CreateRigMediaResponse = zod.object({
   "fileName": zod.string(),
   "contentType": zod.string(),
   "fileSize": zod.int(),
-  "status": zod.enum(['pending', 'saving', 'approved', 'rejected']),
+  "status": zod.enum(['pending', 'saving', 'approved', 'rejected', 'expired']),
   "reviewNote": zod.string().nullable(),
   "reviewedByName": zod.string().nullable(),
   "reviewedAt": zod.coerce.date().nullable(),
@@ -2254,7 +2732,7 @@ export const ApproveRigMediaResponse = zod.object({
   "fileName": zod.string(),
   "contentType": zod.string(),
   "fileSize": zod.int(),
-  "status": zod.enum(['pending', 'saving', 'approved', 'rejected']),
+  "status": zod.enum(['pending', 'saving', 'approved', 'rejected', 'expired']),
   "reviewNote": zod.string().nullable(),
   "reviewedByName": zod.string().nullable(),
   "reviewedAt": zod.coerce.date().nullable(),
@@ -2294,7 +2772,7 @@ export const RejectRigMediaResponse = zod.object({
   "fileName": zod.string(),
   "contentType": zod.string(),
   "fileSize": zod.int(),
-  "status": zod.enum(['pending', 'saving', 'approved', 'rejected']),
+  "status": zod.enum(['pending', 'saving', 'approved', 'rejected', 'expired']),
   "reviewNote": zod.string().nullable(),
   "reviewedByName": zod.string().nullable(),
   "reviewedAt": zod.coerce.date().nullable(),
@@ -2307,7 +2785,7 @@ export const RejectRigMediaResponse = zod.object({
 
 export const requestUploadUrlBodyNameMin = 1;
 
-export const requestUploadUrlBodySizeMin = 0;
+export const requestUploadUrlBodySizeMin = 1;
 
 
 
@@ -2319,6 +2797,7 @@ export const RequestUploadUrlBody = zod.object({
 
 export const RequestUploadUrlResponse = zod.object({
   "uploadURL": zod.string(),
+  "resumable": zod.boolean().optional(),
   "objectPath": zod.string()
 })
 
@@ -2332,6 +2811,8 @@ export const AddLibraryVersionParams = zod.object({
 
 export const addLibraryVersionBodyTitleMin = 1;
 
+export const addLibraryVersionBodyFileFileSizeMin = 1;
+
 
 
 export const AddLibraryVersionBody = zod.object({
@@ -2342,7 +2823,7 @@ export const AddLibraryVersionBody = zod.object({
   "file": zod.object({
   "fileName": zod.string(),
   "filePath": zod.string(),
-  "fileSize": zod.int(),
+  "fileSize": zod.int().min(addLibraryVersionBodyFileFileSizeMin),
   "mimeType": zod.string()
 }).optional()
 })
@@ -2433,6 +2914,7 @@ export const GetOjtOverviewResponse = zod.object({
   "readyForProduction": zod.int().describe('FOs in OJT who passed (90%+) and passed the final quiz, not moved yet'),
   "movedToProduction": zod.int().describe('FOs moved from OJT to Production'),
   "fos": zod.array(zod.object({
+  "ojtLogins": zod.array(zod.coerce.date()).describe('First successful sign-in per OJT calendar day in India, newest first'),
   "userId": zod.int(),
   "name": zod.string(),
   "city": zod.string(),
@@ -2447,6 +2929,7 @@ export const GetOjtOverviewResponse = zod.object({
   "shadowingFoName": zod.string().nullish(),
   "email": zod.string().nullable(),
   "icName": zod.string().nullable().describe('Name of the FO\'s in-charge (supervisor or trainer)'),
+  "trainerName": zod.string().nullish().describe('Active OJT trainer'),
   "lastSignInAt": zod.coerce.date().nullable(),
   "bestFinalScore": zod.number().nullable().describe('Best final OJT quiz score (%), null if never attempted'),
   "finalQuizPassed": zod.boolean(),
@@ -2461,6 +2944,12 @@ export const GetOjtOverviewResponse = zod.object({
 /**
  * @summary OJT days waiting for trainer review
  */
+export const getReviewQueueResponsePhotoCountMin = 0;
+
+export const getReviewQueueResponseVideoCountMin = 0;
+
+
+
 export const GetReviewQueueResponseItem = zod.object({
   "userId": zod.int(),
   "userName": zod.string(),
@@ -2468,9 +2957,63 @@ export const GetReviewQueueResponseItem = zod.object({
   "dayNumber": zod.int(),
   "dayTitle": zod.string(),
   "submittedAt": zod.coerce.date(),
-  "redoCount": zod.int()
+  "redoCount": zod.int(),
+  "photoCount": zod.int().min(getReviewQueueResponsePhotoCountMin).describe('Saved photos for this day in the current OJT attempt'),
+  "videoCount": zod.int().min(getReviewQueueResponseVideoCountMin).describe('Saved videos for this day in the current OJT attempt')
 })
 export const GetReviewQueueResponse = zod.array(GetReviewQueueResponseItem)
+
+
+/**
+ * @summary ojt leaderboard for signed-in FOs of this stage only
+ */
+export const GetFoOjtLeaderboardResponseItem = zod.object({
+  "rank": zod.int(),
+  "userId": zod.int(),
+  "name": zod.string(),
+  "city": zod.string(),
+  "approvedCount": zod.int(),
+  "redoCount": zod.int(),
+  "certified": zod.boolean()
+})
+export const GetFoOjtLeaderboardResponse = zod.array(GetFoOjtLeaderboardResponseItem)
+
+
+/**
+ * @summary production leaderboard for signed-in FOs of this stage only
+ */
+export const GetFoProductionLeaderboardResponseItem = zod.object({
+  "rank": zod.int(),
+  "userId": zod.int(),
+  "name": zod.string(),
+  "city": zod.string(),
+  "quizzesPassed": zod.int(),
+  "quizzesAssigned": zod.int(),
+  "updatesAcknowledged": zod.int(),
+  "updatesAssigned": zod.int(),
+  "averageScore": zod.int().nullable()
+})
+export const GetFoProductionLeaderboardResponse = zod.array(GetFoProductionLeaderboardResponseItem)
+
+
+/**
+ * @summary Staff quiz results for assigned participants and past attempts
+ */
+export const GetQuizReportResponseItem = zod.object({
+  "quizId": zod.int(),
+  "title": zod.string(),
+  "kind": zod.string(),
+  "userId": zod.int(),
+  "name": zod.string(),
+  "city": zod.string(),
+  "foCode": zod.string().nullable(),
+  "group": zod.string(),
+  "attempts": zod.int(),
+  "best": zod.int().nullable(),
+  "result": zod.enum(['Passed', 'Failed', 'Pending', 'Locked']),
+  "lastAttempt": zod.coerce.date().nullable()
+})
+export const GetQuizReportResponse = zod.array(GetQuizReportResponseItem)
 
 
 /**

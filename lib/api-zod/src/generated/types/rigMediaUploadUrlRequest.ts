@@ -7,10 +7,17 @@
  */
 
 export interface RigMediaUploadUrlRequest {
+  /** @maxLength 128 */
+  city?: string;
+  /** @maxLength 32 */
+  icNumber?: string;
+  /** @minLength 1 */
+  icName: string;
   mediaType: string;
   /** @minLength 1 */
   name: string;
   /** @minimum 1 */
   size: number;
+  resumable?: boolean;
   contentType: string;
 }

@@ -10,5 +10,6 @@ import type { Language } from './language';
 export interface QuizAttemptInput {
   userId: number;
   language?: Language;
+  /** @maxItems 200 */
   answers: number[];
 }

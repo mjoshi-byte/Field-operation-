@@ -1,3 +1,5 @@
+import { ObjectStorageService } from "../lib/objectStorage";
+import { removeFiles, deleteStored } from "../lib/stored-files";
 import { Router, type IRouter } from "express";
 import { and, asc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { db, libraryItemsTable, libraryBatchesTable, libraryAcksTable } from "@workspace/db";
@@ -6,14 +8,27 @@ import { langName } from "../lib/versions";
 import { parseBody, getStaff, logActivity, intParam, HttpError } from "../lib/http";
 import { notifyNewItem, appOrigin } from "../lib/notify";
 import { withLibraryDetails } from "../lib/library-items";
-import { needsPreview, queuePreviews, resumePreviews } from "../lib/preview";
+import { checkPreviewCapacity, enqueuePreviews } from "../lib/preview-jobs";
+import { needsPreview, queuePreviews } from "../lib/preview";
 
 const router: IRouter = Router();
+const storage = new ObjectStorageService();
+
+function assertLibraryWrite(role: string, supervisorOnly: boolean) {
+  if (supervisorOnly && role !== "admin" && role !== "trainer") {
+    throw new HttpError(403, "Only trainers and admins can manage supervisor-only files");
+  }
+}
+
+async function acceptFile(userId: number, f: { filePath: string; mimeType: string; fileSize: number }) {
+  const upload = await storage.consumeUpload(f.filePath, "library", userId, f.mimeType || "application/octet-stream", 500 * 1024 * 1024, f.fileSize);
+  f.filePath = upload.objectPath;
+}
 
 /** Groups what was just added so FOs get one email and one 72-hour deadline for it. */
 async function startBatch(req: Parameters<typeof appOrigin>[0], actorName: string, topic: string, itemIds: number[], title: string) {
   const [batch] = await db.insert(libraryBatchesTable).values({ topic, itemIds, createdByName: actorName }).returning();
-  notifyNewItem({ kind: "library", refId: batch.id, title, appUrl: appOrigin(req), detail: `Topic: ${topic}` });
+  await notifyNewItem({ kind: "library", refId: batch.id, title, appUrl: appOrigin(req), detail: `Topic: ${topic}` });
 }
 
 function contentTypeFor(mime: string, name: string) {
@@ -27,8 +42,6 @@ function contentTypeFor(mime: string, name: string) {
 
 router.get("/library", async (req, res): Promise<void> => {
   const q = parseBody(ListLibraryItemsQueryParams, req.query);
-  // Restart any slide/Word conversions that were interrupted (e.g. the server slept).
-  resumePreviews().catch((err) => req.log.error({ err }, "Could not resume file conversions"));
   const conds: SQL[] = [isNull(libraryItemsTable.parentId)];
   if (req.me!.role === "fo") conds.push(eq(libraryItemsTable.supervisorOnly, false));
   if (q.topic) conds.push(eq(libraryItemsTable.topic, q.topic));
@@ -81,29 +94,46 @@ router.post("/library/upload", async (req, res): Promise<void> => {
   const actor = await getStaff(req);
   const topic = body.topic.trim();
   const supervisorOnly = !!body.supervisorOnly;
-  if (supervisorOnly && !["admin", "trainer"].includes(actor.role)) throw new HttpError(403, "Only trainers and admins can upload supervisor-only files");
-  for (const f of body.files) {
-    if (!f.filePath.startsWith("/objects/")) throw new HttpError(400, `Upload for ${f.fileName} did not finish`);
-  }
-  const items = await db
-    .insert(libraryItemsTable)
-    .values(
-      body.files.map((f) => ({
-        title: f.fileName.replace(/\.[^.]+$/, "") || f.fileName,
-        topic,
-        contentType: contentTypeFor(f.mimeType, f.fileName),
-        body: "",
-        folder: f.folder?.trim().replace(/^\/+|\/+$/g, "") || null,
-        fileName: f.fileName,
-        filePath: f.filePath,
-        fileSize: f.fileSize,
-        mimeType: f.mimeType || null,
-        previewStatus: needsPreview(f.fileName) ? "pending" : null,
-        supervisorOnly,
-      })),
-    )
-    .returning();
-  queuePreviews(items.filter((i) => i.previewStatus === "pending").map((i) => i.id));
+  assertLibraryWrite(actor.role, supervisorOnly);
+  await checkPreviewCapacity(actor.id, body.files.filter(f => needsPreview(f.fileName)).length);
+  // Limit concurrent storage rewrites for folder uploads. Only publish complete batches.
+  const accepted: string[] = [];
+  const items = await (async () => {
+    for (let i = 0; i < body.files.length; i += 8) {
+      const results = await Promise.allSettled(body.files.slice(i, i + 8).map(async f => {
+        await acceptFile(actor.id, f);
+        accepted.push(f.filePath);
+      }));
+      const failure = results.find(r => r.status === "rejected");
+      if (failure) throw failure.reason;
+    }
+    return db.transaction(async tx => {
+      const items = await tx
+        .insert(libraryItemsTable)
+        .values(
+          body.files.map((f) => ({
+            title: f.fileName.replace(/\.[^.]+$/, "") || f.fileName,
+            topic,
+            contentType: contentTypeFor(f.mimeType, f.fileName),
+            body: "",
+            folder: f.folder?.trim().replace(/^\/+|\/+$/g, "") || null,
+            fileName: f.fileName,
+            filePath: f.filePath,
+            fileSize: f.fileSize,
+            mimeType: f.mimeType || null,
+            previewStatus: needsPreview(f.fileName) ? "pending" : null,
+            supervisorOnly,
+          })),
+        )
+        .returning();
+      await enqueuePreviews(tx, actor.id, items);
+      return items;
+    });
+  })().catch(async err => {
+    for (const path of accepted) await deleteStored(path);
+    throw err;
+  });
+  if (items.some(i => i.previewStatus === "pending")) queuePreviews();
   const folders = new Set(items.map((i) => i.folder?.split("/")[0]).filter(Boolean));
   await logActivity(
     actor.name,
@@ -128,12 +158,17 @@ router.post("/library/:itemId/versions", async (req, res): Promise<void> => {
   const body = parseBody(AddLibraryVersionBody, req.body);
   const [parent] = await db.select().from(libraryItemsTable).where(eq(libraryItemsTable.id, parentId));
   if (!parent || parent.parentId) throw new HttpError(404, "Library item not found");
+  assertLibraryWrite(actor.role, parent.supervisorOnly);
   const f = body.file;
-  if (f && !f.filePath.startsWith("/objects/")) throw new HttpError(400, `Upload for ${f.fileName} did not finish`);
+  if (f && needsPreview(f.fileName)) await checkPreviewCapacity(actor.id, 1);
+  if (f) await acceptFile(actor.id, f);
   if (!f && !body.body?.trim() && !body.contentUrl?.trim()) throw new HttpError(400, "Add a file, some text or a link for this language");
-  const [version] = await db.transaction(async (tx) => {
-    await tx.delete(libraryItemsTable).where(and(eq(libraryItemsTable.parentId, parentId), eq(libraryItemsTable.language, body.language)));
-    return tx
+  const { version, removed } = await db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(libraryItemsTable).where(eq(libraryItemsTable.id, parentId)).for("update");
+    if (!locked) throw new HttpError(404, "Library item not found");
+    assertLibraryWrite(actor.role, locked.supervisorOnly);
+    const removed = await tx.delete(libraryItemsTable).where(and(eq(libraryItemsTable.parentId, parentId), eq(libraryItemsTable.language, body.language))).returning();
+    const [version] = await tx
       .insert(libraryItemsTable)
       .values({
         parentId,
@@ -141,7 +176,7 @@ router.post("/library/:itemId/versions", async (req, res): Promise<void> => {
         title: body.title.trim(),
         topic: parent.topic,
         folder: parent.folder,
-        supervisorOnly: parent.supervisorOnly,
+        supervisorOnly: locked.supervisorOnly,
         contentType: f ? contentTypeFor(f.mimeType, f.fileName) : parent.filePath ? "document" : parent.contentType,
         body: body.body ?? "",
         contentUrl: body.contentUrl?.trim() || null,
@@ -152,8 +187,14 @@ router.post("/library/:itemId/versions", async (req, res): Promise<void> => {
         previewStatus: f && needsPreview(f.fileName) ? "pending" : null,
       })
       .returning();
+    await enqueuePreviews(tx, actor.id, [version]);
+    return { version, removed };
+  }).catch(async err => {
+    if (f) await deleteStored(f.filePath);
+    throw err;
   });
-  if (version.previewStatus === "pending") queuePreviews([version.id]);
+  await removeFiles(removed);
+  if (version.previewStatus === "pending") queuePreviews();
   await logActivity(actor.name, "library_version", `Added the ${langName(body.language)} version of "${parent.title}"`);
   res.status(201).json(version);
 });
@@ -170,8 +211,16 @@ router.post("/library/:itemId/acknowledge", async (req, res): Promise<void> => {
 router.delete("/library/:itemId", async (req, res): Promise<void> => {
   const id = intParam(req, "itemId");
   const actor = await getStaff(req);
-  const [item] = await db.delete(libraryItemsTable).where(eq(libraryItemsTable.id, id)).returning();
-  if (!item) throw new HttpError(404, "Library item not found");
+  const [item, ...versions] = await db.transaction(async tx => {
+    const [locked] = await tx.select().from(libraryItemsTable).where(eq(libraryItemsTable.id, id)).for("update");
+    if (!locked) throw new HttpError(404, "Library item not found");
+    assertLibraryWrite(actor.role, locked.supervisorOnly);
+    // Capture child paths before the foreign key cascades their deletion.
+    const children = await tx.delete(libraryItemsTable).where(eq(libraryItemsTable.parentId, id)).returning();
+    await tx.delete(libraryItemsTable).where(eq(libraryItemsTable.id, id));
+    return [locked, ...children];
+  });
+  await removeFiles([item, ...versions]);
   await logActivity(
     actor.name,
     "library_removed",

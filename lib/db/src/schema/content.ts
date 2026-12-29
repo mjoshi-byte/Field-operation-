@@ -1,5 +1,6 @@
-import { type AnyPgColumn, pgTable, serial, text, timestamp, integer, jsonb, boolean, uniqueIndex } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, pgTable, serial, bigint, text, timestamp, integer, jsonb, boolean, uniqueIndex } from "drizzle-orm/pg-core";
 import { usersTable } from "./users";
+import { sql } from "drizzle-orm";
 
 export type StoredQuestion = { question: string; options: string[]; correctIndex: number };
 /** Other-language versions, keyed by language code (hi, kn, te, mr). English is the main row. */
@@ -153,18 +154,22 @@ export const rigMediaTable = pgTable("rig_media", {
   dateFolder: text("date_folder").notNull(), // YYYY-MM-DD (India time, with the shift roll-back rules)
   fileName: text("file_name").notNull(),
   contentType: text("content_type").notNull(),
-  fileSize: integer("file_size").notNull(),
+  fileSize: bigint("file_size", { mode: "number" }).notNull(),
   objectPath: text("object_path"), // App Storage copy; null once it has gone to Drive or was rejected
   status: text("status").notNull().default("pending"), // pending | saving | approved | rejected
   reviewNote: text("review_note"),
   reviewedById: integer("reviewed_by_id").references(() => usersTable.id, { onDelete: "set null" }),
   reviewedByName: text("reviewed_by_name"),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  savingHeartbeatAt: timestamp("saving_heartbeat_at", { withTimezone: true }),
   driveFileId: text("drive_file_id"),
   driveLink: text("drive_link"),
   driveError: text("drive_error"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  uniqueIndex("rig_media_active_item").on(t.city, t.icNumber, t.dateFolder, t.mediaType)
+    .where(sql`${t.status} <> 'rejected'`),
+]);
 export type RigMediaRow = typeof rigMediaTable.$inferSelect;
 
 /**

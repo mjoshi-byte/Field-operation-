@@ -265,6 +265,18 @@ body::before {
 .hazard { background: repeating-linear-gradient(-45deg, hsl(var(--accent)) 0 12px, hsl(var(--foreground)) 12px 24px); }
 .press { transition: transform .12s ease, box-shadow .12s ease; }
 .press:active { transform: translate(3px,3px); box-shadow: 1px 1px 0 hsl(var(--card-border)); }
+.rig-review-video {
+  height: auto;
+  max-height: 75vh;
+  max-height: 75dvh;
+  aspect-ratio: auto 16 / 9;
+}
+:fullscreen > .rig-review-video {
+  flex: 1 1 0;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+}
 @media print {
   @page { size: A4 landscape; margin: 0; }
   body::before { display: none; }

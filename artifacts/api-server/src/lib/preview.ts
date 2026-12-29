@@ -1,14 +1,18 @@
+import { deleteStored } from "./stored-files";
 import { execFile } from "child_process";
 import { createWriteStream } from "fs";
 import { mkdtemp, readdir, rm } from "fs/promises";
 import os from "os";
 import path from "path";
+import { addAbortSignal } from "stream";
 import { pipeline } from "stream/promises";
 import { promisify } from "util";
-import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { claimPreview, finishPreview } from "./preview-jobs";
+import { eq, sql } from "drizzle-orm";
 import { db, libraryItemsTable } from "@workspace/db";
 import { ObjectStorageService } from "./objectStorage";
 import { logger } from "./logger";
+import { convertOffline } from "./offline-office";
 
 const run = promisify(execFile);
 const storage = new ObjectStorageService();
@@ -17,9 +21,7 @@ const storage = new ObjectStorageService();
 const CONVERTIBLE = ["ppt", "pptx", "pps", "ppsx", "odp", "doc", "docx", "odt", "rtf"];
 /** Videos checked (and if needed re-packed) so they start playing in the browser right away. */
 const VIDEO = ["mp4", "m4v", "mov", "webm", "mkv", "avi", "3gp"];
-// The live server is slow: a 39-slide, 19 MB PowerPoint took ~10 minutes there.
-const CONVERT_TIMEOUT_MS = 25 * 60 * 1000;
-const VIDEO_TIMEOUT_MS = 60 * 60 * 1000;
+const VIDEO_TIMEOUT_MS = 18 * 60 * 1000;
 
 const extOf = (fileName?: string | null) => fileName?.split(".").pop()?.toLowerCase() ?? "";
 
@@ -34,20 +36,20 @@ function why(err: unknown) {
   return { message: e?.message, code: e?.code, killed: e?.killed, stderr: typeof e?.stderr === "string" ? e.stderr.slice(-2000) : undefined };
 }
 
-async function download(filePath: string, to: string, range?: { start: number; end: number }) {
+async function download(filePath: string, to: string, signal: AbortSignal, range?: { start: number; end: number }) {
   const file = await storage.getObjectEntityFile(filePath);
-  await pipeline(file.createReadStream(range ?? {}), createWriteStream(to));
+  await pipeline(file.createReadStream({ ...range, decompress: false }), createWriteStream(to), { signal });
   return file;
 }
 
 /** Walks the top-level MP4/MOV boxes (a few small reads) to see whether the index ("moov") comes before the video data. */
-async function mp4Layout(filePath: string) {
+async function mp4Layout(filePath: string, signal: AbortSignal) {
   const file = await storage.getObjectEntityFile(filePath);
   const [meta] = await file.getMetadata();
   const size = Number(meta.size ?? 0);
   const read = async (start: number, len: number) => {
     const chunks: Buffer[] = [];
-    for await (const c of file.createReadStream({ start, end: Math.min(size - 1, start + len - 1) })) chunks.push(c as Buffer);
+    for await (const c of addAbortSignal(signal, file.createReadStream({ decompress: false, start, end: Math.min(size - 1, start + len - 1) }))) chunks.push(c as Buffer);
     return Buffer.concat(chunks);
   };
   let pos = 0;
@@ -70,7 +72,7 @@ async function mp4Layout(filePath: string) {
 }
 
 async function probe(localFile: string) {
-  const { stdout } = await run("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt", "-of", "json", localFile], { maxBuffer: 1024 * 1024 });
+  const { stdout } = await run("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,codec_name,pix_fmt", "-of", "json", localFile], { timeout: 30000, killSignal: "SIGKILL", maxBuffer: 1024 * 1024 });
   const streams = (JSON.parse(stdout).streams ?? []) as { codec_type?: string; codec_name?: string; pix_fmt?: string }[];
   const v = streams.find((s) => s.codec_type === "video");
   const a = streams.find((s) => s.codec_type === "audio");
@@ -81,23 +83,22 @@ async function probe(localFile: string) {
 const browserFriendly = (p: { video?: string; pixFmt?: string; audio?: string }) =>
   p.video === "h264" && (!p.pixFmt || p.pixFmt === "yuv420p" || p.pixFmt === "yuvj420p") && (!p.audio || p.audio === "aac" || p.audio === "mp3");
 
-async function prepareVideo(itemId: number, filePath: string, ext: string, dir: string) {
+async function prepareVideo(itemId: number, filePath: string, ext: string, dir: string, signal: AbortSignal) {
   // Fast path: an MP4 that already starts with its index and uses web codecs plays as-is.
   if (["mp4", "m4v", "mov"].includes(ext)) {
-    const layout = await mp4Layout(filePath);
+    const layout = await mp4Layout(filePath, signal);
     if (layout.fastStart && layout.moov) {
       const head = path.join(dir, `head.${ext}`);
-      await download(filePath, head, { start: 0, end: layout.moov.end });
+      await download(filePath, head, signal, { start: 0, end: layout.moov.end });
       const p = await probe(head).catch(() => null);
       if (p && browserFriendly(p) && ext !== "mov") {
-        await db.update(libraryItemsTable).set({ previewPath: null, previewStatus: "ready" }).where(eq(libraryItemsTable.id, itemId));
         logger.info({ itemId }, "Library video already plays in the browser");
-        return;
+        return null;
       }
     }
   }
   const src = path.join(dir, `source.${ext}`);
-  await download(filePath, src);
+  await download(filePath, src, signal);
   const p = await probe(src);
   const out = path.join(dir, "web.mp4");
   // Same picture and sound, just re-packed with the index first; otherwise re-encode to H.264/AAC (max 720p).
@@ -105,10 +106,10 @@ async function prepareVideo(itemId: number, filePath: string, ext: string, dir: 
     ? ["-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart", out]
     : ["-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p",
        "-vf", "scale=-2:'min(720,ih)'", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out];
-  await run("ffmpeg", ["-y", "-v", "error", ...args], { timeout: VIDEO_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 });
+  await run("ffmpeg", ["-y", "-v", "error", ...args], { timeout: VIDEO_TIMEOUT_MS, killSignal: "SIGKILL", maxBuffer: 10 * 1024 * 1024 });
   const previewPath = await storage.uploadServerFile(out, "video/mp4");
-  await db.update(libraryItemsTable).set({ previewPath, previewStatus: "ready" }).where(eq(libraryItemsTable.id, itemId));
   logger.info({ itemId, reencoded: !browserFriendly(p) }, "Made web copy of library video");
+  return previewPath;
 }
 
 async function convert(itemId: number) {
@@ -116,77 +117,62 @@ async function convert(itemId: number) {
   if (!item?.filePath || !item.fileName) return;
   const dir = await mkdtemp(path.join(os.tmpdir(), "preview-"));
   const started = Date.now();
+  const readDeadline = AbortSignal.timeout(4 * 60_000);
   const ext = extOf(item.fileName);
   try {
     if (VIDEO.includes(ext)) {
-      await prepareVideo(itemId, item.filePath, ext, dir);
-      return;
+      return await prepareVideo(itemId, item.filePath, ext, dir, readDeadline);
     }
     const src = path.join(dir, `source.${ext}`);
-    await download(item.filePath, src);
-    // A private LibreOffice profile per run avoids clashes with any other running copy.
-    await run(
-      "soffice",
-      [`-env:UserInstallation=file://${dir}/profile`, "--headless", "--norestore", "--convert-to", "pdf", "--outdir", dir, src],
-      { timeout: CONVERT_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024, env: { ...process.env, HOME: dir } },
-    );
+    await download(item.filePath, src, readDeadline);
+    await convertOffline(dir, src);
     const pdf = (await readdir(dir)).find((f) => f.endsWith(".pdf"));
     if (!pdf) throw new Error("LibreOffice produced no PDF");
     const previewPath = await storage.uploadServerFile(path.join(dir, pdf), "application/pdf");
-    await db.update(libraryItemsTable).set({ previewPath, previewStatus: "ready" }).where(eq(libraryItemsTable.id, itemId));
     logger.info({ itemId, ms: Date.now() - started }, "Made in-app PDF for library file");
+    return previewPath;
   } catch (err) {
     logger.error({ itemId, ext, ms: Date.now() - started, why: why(err) }, "Could not prepare library file for in-app viewing");
-    await db.update(libraryItemsTable).set({ previewStatus: "failed" }).where(eq(libraryItemsTable.id, itemId));
+    return undefined;
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true }).catch(() => logger.warn({ itemId }, "Preview temp cleanup failed"));
   }
 }
 
-// One conversion at a time keeps memory use predictable; `running` tracks what this server is doing.
-const queue: number[] = [];
-const running = new Set<number>();
-// Failed files are tried once more each time the server starts (it sleeps when idle), never in a loop.
-const retried = new Set<number>();
+// A single worker per process bounds memory. PostgreSQL owns the queue,
+// retry budget and expiring claims across restarts and replicas.
 let busy = false;
-
 async function drain() {
   if (busy) return;
   busy = true;
   try {
-    while (queue.length) {
-      const id = queue.shift()!;
-      await convert(id);
-      running.delete(id);
+    for (;;) {
+      const job = await claimPreview();
+      if (!job) break;
+      const result = await convert(job.id).catch(err => {
+        logger.error({ err, itemId: job.id }, "Could not start conversion");
+        return undefined;
+      });
+      if (!await finishPreview(job, result) && result) await deleteStored(result);
     }
   } finally {
     busy = false;
   }
 }
 
-/** Queue items for conversion (skips ones this server is already working on). */
-export function queuePreviews(itemIds: number[]) {
-  for (const id of itemIds) {
-    if (running.has(id)) continue;
-    running.add(id);
-    queue.push(id);
-  }
-  void drain();
+export function queuePreviews() {
+  void drain().catch(err => logger.error({ err }, "Preview worker interrupted"));
 }
 
-/**
- * Finds files with no in-app copy yet (new, interrupted by a restart, or failed before) and queues them.
- * Called at startup and whenever the Library is listed, so work resumes even after the server sleeps.
- */
 export async function resumePreviews() {
-  const rows = await db
-    .select({ id: libraryItemsTable.id, fileName: libraryItemsTable.fileName, status: libraryItemsTable.previewStatus })
-    .from(libraryItemsTable)
-    .where(and(isNotNull(libraryItemsTable.filePath), or(isNull(libraryItemsTable.previewStatus), inArray(libraryItemsTable.previewStatus, ["pending", "failed"]))));
-  const todo = rows.filter((r) => needsPreview(r.fileName) && !running.has(r.id) && !(r.status === "failed" && retried.has(r.id)));
-  if (!todo.length) return;
-  for (const r of todo) if (r.status === "failed") retried.add(r.id);
-  const reset = todo.filter((r) => r.status !== "pending").map((r) => r.id);
-  if (reset.length) await db.update(libraryItemsTable).set({ previewStatus: "pending" }).where(inArray(libraryItemsTable.id, reset));
-  queuePreviews(todo.map((r) => r.id));
+  // Old items have no recorded uploader. Give them one shared turn, and
+  // don't revive terminal failures. New rows are queued at insertion time.
+  const pattern = "\\.(" + [...CONVERTIBLE, ...VIDEO].join("|") + ")$";
+  await db.execute(sql`with legacy as (
+    update library_items i set preview_status = 'pending'
+    where (preview_status is null or preview_status = 'pending') and file_path is not null
+      and file_name ~* ${pattern} and not exists (select 1 from preview_jobs where item_id = i.id)
+    returning id)
+    insert into preview_jobs(item_id, uploader_id) select id, 0 from legacy on conflict do nothing`);
+  queuePreviews();
 }

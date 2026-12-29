@@ -138,10 +138,10 @@ describe("splitLanguageSheets: language-prefixed columns on one sheet", () => {
       ["Hindi Question", "Hindi Option A", "Hindi Option B", "Telugu Question", "Telugu Option A", "Telugu Option B", "Correct"],
       ["हि1", "क", "ख", "", "", "", "A"],
     ];
-    const { found } = splitLanguageSheets([{ name: "Sheet1", rows }]);
-    const te = found.find((f) => f.language === "te")!;
-    expect(te.rows).toHaveLength(1);
-    expect(questions(te.rows)).toEqual([]);
+    const { found, ignored } = splitLanguageSheets([{ name: "Sheet1", rows }]);
+    expect(found.map(f => f.language)).toEqual(["hi"]);
+    expect(questions(found[0].rows)).toHaveLength(1);
+    expect(ignored).toContain("Telugu columns (no questions filled in)");
   });
 
   it("leaves English columns out and ignores language groups with no question column", () => {

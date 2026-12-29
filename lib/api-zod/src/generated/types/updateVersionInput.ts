@@ -14,6 +14,9 @@ export interface UpdateVersionInput {
   title: string;
   description: string;
   body: string;
-  /** The quiz in this language; leave empty to use the English quiz */
+  /**
+     * The quiz in this language; leave empty to use the English quiz
+     * @maxItems 200
+     */
   questions?: QuizQuestionInput[];
 }

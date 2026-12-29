@@ -1,3 +1,4 @@
+import { EvidencePreview } from "./ojt-evidence";
 import { motion } from "framer-motion";
 import type { OjtProgress, OjtResult } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
@@ -64,13 +65,19 @@ export function Scorecard({ progress, ready }: { progress: OjtProgress; ready?: 
               <li key={a.id} className="rounded-xl border-2 border-foreground/40 p-3" data-testid={`row-attempt-${a.id}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <b>Attempt {a.attemptNumber}</b>
-                  <span className="font-mono text-sm">average {pct(a.averagePercent)}</span>
-                  <ResultPill result={a.result} />
+                  {a.days.some(day => day.percent != null) && <span className="font-mono text-sm">average {pct(a.averagePercent)}</span>}
+                  {a.result === "admin_restart" ? <Pill className="border-foreground bg-secondary">Admin restart</Pill> : <ResultPill result={a.result} />}
                   <span className="ml-auto text-sm text-muted-foreground">restarted {fmtDate(a.createdAt)}</span>
                 </div>
                 <div className="mt-1 font-mono text-xs text-muted-foreground">
                   {a.days.map((d) => `D${d.dayNumber} ${d.percent != null ? pct(d.percent) : "—"}`).join(" · ")}
                 </div>
+                {progress.evidence.filter(f => f.ready && f.attemptNumber === a.attemptNumber).map(file => (
+                  <div key={file.id} className="mt-2 border-t pt-2 text-sm">
+                    Day {file.dayNumber} · {file.label}
+                    <EvidencePreview file={file} userId={progress.userId} />
+                  </div>
+                ))}
               </li>
             ))}
           </ul>

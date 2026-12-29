@@ -1,4 +1,4 @@
-import { eq, and, inArray, asc, desc } from "drizzle-orm";
+import { notExists, gte, eq, and, inArray, asc, desc } from "drizzle-orm";
 import crypto from "crypto";
 import {
   db, ojtDayProgressTable, ojtChecklistTable, ojtAttemptsTable, certificatesTable, quizzesTable, quizAttemptsTable, usersTable,
@@ -29,11 +29,11 @@ function defaultChecklist(): OjtChecklistDay[] {
 }
 
 /** The current checklist (from the database; filled from the built-in one the first time). */
-export async function getChecklist(): Promise<OjtChecklistDay[]> {
-  const rows = await db.select().from(ojtChecklistTable).orderBy(asc(ojtChecklistTable.dayNumber));
+export async function getChecklist(client: Pick<typeof db, "select" | "insert"> = db): Promise<OjtChecklistDay[]> {
+  const rows = await client.select().from(ojtChecklistTable).orderBy(asc(ojtChecklistTable.dayNumber));
   if (rows.length) return rows.map((r) => ({ dayNumber: r.dayNumber, title: r.title, items: r.items }));
   const def = defaultChecklist();
-  await db.insert(ojtChecklistTable).values(def).onConflictDoNothing();
+  await client.insert(ojtChecklistTable).values(def).onConflictDoNothing();
   return def;
 }
 
@@ -67,6 +67,7 @@ export async function saveChecklist(input: DayInput[], actorName: string): Promi
           }),
         };
       });
+      if (used.size > 512) throw new HttpError(400, "A day can have at most 512 sub-checks.");
       return { dayNumber: d.dayNumber, title, items };
     });
   await db.transaction(async (tx) => {
@@ -172,6 +173,15 @@ export function serializeCertificate(c: typeof certificatesTable.$inferSelect, u
   };
 }
 
+// Keep quiz history intact, but an old pass cannot qualify a new OJT run.
+export function currentFinalAttempt() {
+  return notExists(db.select({ id: ojtAttemptsTable.id }).from(ojtAttemptsTable).where(and(
+    eq(ojtAttemptsTable.userId, quizAttemptsTable.userId),
+    eq(ojtAttemptsTable.result, "admin_restart"),
+    gte(ojtAttemptsTable.createdAt, quizAttemptsTable.createdAt),
+  )));
+}
+
 export async function getProgress(userId: number) {
   const rows = await db.select().from(ojtDayProgressTable).where(eq(ojtDayProgressTable.userId, userId));
   const days = buildDays(rows, await getChecklist());
@@ -185,7 +195,7 @@ export async function getProgress(userId: number) {
     const attempts = await db
       .select()
       .from(quizAttemptsTable)
-      .where(and(eq(quizAttemptsTable.userId, userId), eq(quizAttemptsTable.quizId, finalQuiz.id)));
+      .where(and(eq(quizAttemptsTable.userId, userId), eq(quizAttemptsTable.quizId, finalQuiz.id), currentFinalAttempt()));
     for (const a of attempts) {
       if (bestFinalScore === null || a.score > bestFinalScore) bestFinalScore = a.score;
       if (a.passed) finalQuizPassed = true;
@@ -206,7 +216,10 @@ export async function getProgress(userId: number) {
     bestFinalScore,
     scorecard: scorecardOf(days),
     readyForProduction: user?.stage === "ojt" && finalQuizUnlocked && finalQuizPassed,
-    pastAttempts: pastAttempts.map((a) => ({ ...a, result: a.result as OjtResult })),
+    pastAttempts: pastAttempts.map((a) => ({
+      ...a, result: a.result as OjtResult | "admin_restart",
+      days: a.days.map(({ dayNumber, title, percent }) => ({ dayNumber, title, percent })),
+    })),
     certificate: await getCertificate(userId),
   };
 }

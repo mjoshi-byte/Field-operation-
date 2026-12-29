@@ -1,9 +1,10 @@
+import { putWithProgress } from "@/lib/put-with-progress";
 import { useRef, useState } from "react";
 import { CheckCircle2, File as FileIcon, FolderOpen, FolderPlus, FolderUp, Loader2, Lock, Upload, X, XCircle } from "lucide-react";
 import { requestUploadUrl, createLibraryUploads, useListLibraryTopics, type LibraryUploadFile } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 import { useRefreshAll, useSession } from "@/lib/session";
-import { errMsg } from "@/lib/fmt";
+import { errMsg, errStatus } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 import { Btn, Field, inputCls } from "@/components/bits";
 import { fmtBytes } from "@/components/library-browser";
@@ -21,17 +22,7 @@ function folderOf(file: File) {
   return parts.length > 1 ? parts.slice(0, -1).join("/") : "";
 }
 
-export function putWithProgress(url: string, file: File, onProgress: (p: number) => void) {
-  return new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("PUT", url);
-    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload failed (${xhr.status})`)));
-    xhr.onerror = () => reject(new Error("Network error during upload"));
-    xhr.send(file);
-  });
-}
+export { putWithProgress };
 
 type Picked = { file: File; folder: string };
 
@@ -108,8 +99,12 @@ export function LibraryUpload({ onDone, target, hideTargetFields = false }: { on
     patch(e.key, { status: "uploading", progress: 0, error: undefined });
     try {
       const contentType = e.file.type || "application/octet-stream";
-      const { uploadURL, objectPath } = await requestUploadUrl({ name: e.file.name, size: e.file.size, contentType });
-      await putWithProgress(uploadURL, e.file, (p) => patch(e.key, { progress: p }));
+      let objectPath = e.objectPath;
+      if (!objectPath) {
+        const target = await requestUploadUrl({ name: e.file.name, size: e.file.size, contentType });
+        await putWithProgress(target.uploadURL, e.file, (p) => patch(e.key, { progress: p }));
+        objectPath = target.objectPath;
+      }
       patch(e.key, { status: "done", progress: 1, objectPath });
       return { fileName: e.file.name, filePath: objectPath, fileSize: e.file.size, mimeType: contentType, folder: e.folder || undefined };
     } catch (er) {
@@ -122,35 +117,48 @@ export function LibraryUpload({ onDone, target, hideTargetFields = false }: { on
     if (!topic.trim()) { toast({ title: "Pick a topic first", variant: "destructive" }); return; }
     const todo = entries.filter((e) => e.status !== "done");
     if (!todo.length) return;
+    if (todo.some(e => !e.file.size)) { toast({ title: "Remove empty files before uploading", variant: "destructive" }); return; }
     setBusy(true);
-    const saved: LibraryUploadFile[] = [];
-    let i = 0;
-    await Promise.all(
-      Array.from({ length: Math.min(PARALLEL, todo.length) }, async () => {
-        while (i < todo.length) {
-          const r = await uploadOne(todo[i++]);
-          if (r) saved.push(r);
+    let published = 0;
+    try {
+      // Register each group before issuing more URLs, so large folders do not
+      // exhaust outstanding transfer slots. Retry held transfers first.
+      todo.sort((a, b) => Number(!!b.objectPath) - Number(!!a.objectPath));
+      for (let start = 0; start < todo.length; start += 20) {
+        const group = todo.slice(start, start + 20);
+        const files: LibraryUploadFile[] = [];
+        let i = 0;
+        await Promise.all(Array.from({ length: Math.min(PARALLEL, group.length) }, async () => {
+          while (i < group.length) {
+            const file = await uploadOne(group[i++]);
+            if (file) files.push(file);
+          }
+        }));
+        if (!files.length) break;
+        try {
+          await createLibraryUploads({ topic: topic.trim(), supervisorOnly: supOnly || undefined, files });
+          published += files.length;
+        } catch (er) {
+          // A capacity preflight rejects before consuming any transfers.
+          const held = errStatus(er) === 429;
+          const unconfirmed = new Set(files.map(f => f.filePath));
+          setEntries(prev => prev.map(e => e.objectPath && unconfirmed.has(e.objectPath)
+            ? { ...e, status: "failed", objectPath: held ? e.objectPath : undefined,
+                error: held ? errMsg(er) : "Not confirmed. Check the Library before retrying." } : e));
+          toast({ title: held ? "Waiting for preview capacity" : "Some files could not be confirmed", description: errMsg(er), variant: "destructive" });
+          return;
         }
-      }),
-    );
-    const failed = todo.length - saved.length;
-    if (saved.length) {
-      try {
-        // Save in batches so a big folder doesn't exceed the request limit.
-        for (let k = 0; k < saved.length; k += 400) await createLibraryUploads({ topic: topic.trim(), supervisorOnly: supOnly || undefined, files: saved.slice(k, k + 400) });
-        refresh();
-        toast({ title: `Added ${saved.length} file${saved.length === 1 ? "" : "s"} to the library`, description: failed ? `${failed} failed — you can retry them.` : undefined, variant: failed ? "destructive" : undefined });
-      } catch (er) {
-        toast({ title: "Files uploaded but could not be saved", description: errMsg(er), variant: "destructive" });
-        setBusy(false);
-        return;
       }
-    } else {
-      toast({ title: "Nothing uploaded", description: "All files failed. Check your connection and try again.", variant: "destructive" });
+      const remaining = todo.length - published;
+      toast({ title: published ? `Added ${published} file${published === 1 ? "" : "s"} to the library` : "Nothing uploaded",
+        description: remaining ? `${remaining} files not added. Check the file messages and retry.` : undefined,
+        variant: remaining ? "destructive" : undefined });
+      if (!remaining) onDone();
+    } finally {
+      refresh();
+      setBusy(false);
+      setEntries(prev => prev.filter(e => e.status !== "done"));
     }
-    setBusy(false);
-    if (!failed) { setEntries([]); onDone(); }
-    else setEntries((prev) => prev.filter((e) => e.status !== "done"));
   };
 
   const totalSize = entries.reduce((s, e) => s + e.file.size, 0);
@@ -193,7 +201,7 @@ export function LibraryUpload({ onDone, target, hideTargetFields = false }: { on
       </div>
       <input ref={filesRef} type="file" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ""; }} data-testid="input-files" />
       <input ref={folderRef} type="file" multiple hidden {...({ webkitdirectory: "", directory: "" } as object)} onChange={(e) => { add(e.target.files); e.target.value = ""; }} data-testid="input-folder" />
-      <p className="text-sm text-muted-foreground">Select many files at once (hold Ctrl or Shift, or tap several on a phone). Click again to add more files or folders before uploading. Up to 500 MB per file.</p>
+      <p className="text-sm text-muted-foreground">Select many files at once (hold Ctrl or Shift, or tap several on a phone). Click again to add more files or folders before uploading. Files are saved in batches of 20, up to 500 MB per file.</p>
 
       {entries.length > 0 && (
         <div className="rounded-xl border-2 border-foreground/60">

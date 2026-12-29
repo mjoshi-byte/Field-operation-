@@ -1,10 +1,13 @@
+import { useDayEvidence } from "@/components/ojt-evidence";
+import { TrainerLine, TrainerSelect } from "@/components/ojt-trainer";
+import { useDailyAttendance } from "../attendance";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "wouter";
 import { ArrowRight, Award, Download, ClipboardCheck, PauseCircle, PlayCircle, RotateCcw, Trophy, UserPlus, Users, X, Check, Factory, GraduationCap } from "lucide-react";
 import {
-  useGetOjtOverview, useGetProductionOverview, useGetReviewQueue, useGetOjtLeaderboard, useListActivity, useGetOjtProgress, getGetOjtProgressQueryKey, useReviewOjtDay,
+  getGetOjtOverviewQueryKey, useGetOjtOverview, useGetProductionOverview, useGetReviewQueue, useGetOjtLeaderboard, useListActivity, useGetOjtProgress, getGetOjtProgressQueryKey, useReviewOjtDay,
   useCreateUser, useUpdateUser, useListUsers, useGetUser, getGetUserQueryKey, useSetUserStage, useHoldUser, useReleaseUser, useGetUserCertificate, getGetUserCertificateQueryKey,
-  type Language, type Stage,
+  type Language, type ReviewQueueItem, type Stage,
 } from "@workspace/api-client-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useSession, useRefreshAll } from "@/lib/session";
@@ -13,7 +16,6 @@ import { ago, errMsg, fmtDate, fmtDateTime, LANG, ROLE } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 import { Avatar, Btn, DAY_STATUS, EmptyState, ErrorState, Field, FO_STATUS, LoadingList, PageTitle, Pill, SkeletonBlock, Stagger, StaggerItem, Stat, StatusPill, inputCls } from "@/components/bits";
 import { CityInput } from "@/components/city-input";
-import { OverduePanel } from "@/components/overdue-panel";
 import { GoogleConnectionCard } from "@/components/google-connection-card";
 import { Checklist } from "@/components/checklist";
 import { CertificateView } from "@/components/certificate";
@@ -57,7 +59,6 @@ export function StaffOverview() {
         ))}
       </div>
       {tab === "ojt" ? <OjtOverviewTab /> : <ProductionOverviewTab />}
-      <OverduePanel />
       <section className="mt-6">
         <h2 className="mb-3 font-display text-xl font-bold">Recent activity</h2>
         {act.isLoading && <LoadingList rows={3} />}
@@ -73,6 +74,14 @@ export function StaffOverview() {
           ))}
         </div>
       </section>
+    </div>
+  );
+}
+
+function AttachmentCounts({ photoCount, videoCount }: ReviewQueueItem) {
+  return (
+    <div className="text-xs font-medium tabular-nums">
+      {photoCount} {photoCount === 1 ? "photo" : "photos"} · {videoCount} {videoCount === 1 ? "video" : "videos"}
     </div>
   );
 }
@@ -114,6 +123,7 @@ function OjtOverviewTab() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-bold">{r.userName} <span className="font-normal text-muted-foreground">· {r.city}</span></div>
                   <div className="text-sm">Day {r.dayNumber}: {r.dayTitle}</div>
+                  <AttachmentCounts {...r} />
                 </div>
                 <span className="font-mono text-xs text-muted-foreground">{ago(r.submittedAt)}</span>
               </Link>
@@ -233,6 +243,7 @@ export function ReviewPanel({ userId, dayNumber, onDone }: { userId: number; day
   const { toast } = useToast();
   const [comment, setComment] = useState("");
   const [scores, setScores] = useState<Record<string, number>>({});
+  const evidence = useDayEvidence(prog.data, dayNumber);
   const day = prog.data?.days.find((d) => d.dayNumber === dayNumber);
   if (prog.isLoading) return <SkeletonBlock className="h-80" />;
   if (prog.isError) return <ErrorState error={prog.error} onRetry={() => prog.refetch()} />;
@@ -272,15 +283,16 @@ export function ReviewPanel({ userId, dayNumber, onDone }: { userId: number; day
       </div>
       {day.comment && <div className="mb-4 rounded-lg border-l-4 border-destructive bg-destructive/10 p-3">Previous comment: "{day.comment}"</div>}
       {day.status === "submitted" ? (
-        <ScoreSheet items={day.items} checked={day.checked} scores={scores} onChange={setScores} />
+        <ScoreSheet evidence={evidence.render} items={day.items} checked={day.checked} scores={scores} onChange={setScores} />
       ) : day.scores ? (
         <>
           <div className="mb-3"><DayScoreLine items={day.items} scores={day.scores} /></div>
-          <ScoreSheet items={day.items} checked={day.checked} scores={day.scores} />
+          <ScoreSheet evidence={evidence.render} items={day.items} checked={day.checked} scores={day.scores} />
         </>
       ) : (
-        <Checklist items={day.items} checked={day.checked} editable={false} />
+        <Checklist evidence={evidence.render} items={day.items} checked={day.checked} editable={false} />
       )}
+      {evidence.extra}
       {day.status === "submitted" && (
         <div className="sticky bottom-0 mt-5 rounded-2xl border-2 border-foreground bg-background p-4 shadow-[0_-6px_20px_hsl(var(--foreground)/0.08)]">
           <div className="mb-3"><DayScoreLine items={day.items} scores={scores} /></div>
@@ -296,8 +308,19 @@ export function ReviewPanel({ userId, dayNumber, onDone }: { userId: number; day
   );
 }
 
+const attachmentFilters = ["All days", "With videos", "With photos", "No attachments"] as const;
+
 export function StaffReviews() {
   const queue = useGetReviewQueue();
+  const [filter, setFilter] = useState<typeof attachmentFilters[number]>("All days");
+  const visibleDays = queue.data?.filter(({ photoCount, videoCount }) => {
+    switch (filter) {
+      case "With videos": return videoCount > 0;
+      case "With photos": return photoCount > 0;
+      case "No attachments": return photoCount === 0 && videoCount === 0;
+      case "All days": return true;
+    }
+  });
   const qs = new URLSearchParams(window.location.search);
   const [sel, setSel] = useState<{ u: number; d: number } | null>(qs.get("u") ? { u: Number(qs.get("u")), d: Number(qs.get("d")) } : null);
   const selItem = queue.data?.find((r) => r.userId === sel?.u && r.dayNumber === sel?.d);
@@ -309,7 +332,25 @@ export function StaffReviews() {
           {queue.isLoading && <LoadingList />}
           {queue.isError && <ErrorState error={queue.error} onRetry={() => queue.refetch()} />}
           {queue.data?.length === 0 && <EmptyState icon={ClipboardCheck} title="Nothing to review" body="New submissions will show up here." />}
-          {queue.data?.map((r) => {
+          {!!queue.data?.length && (
+            <div role="group" aria-label="Filter by attachments" className="grid grid-cols-2 gap-2">
+              {attachmentFilters.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={filter === option}
+                  onClick={() => setFilter(option)}
+                  className={cn("press rounded-lg border-2 border-foreground px-2 py-2 text-sm font-bold", filter === option ? "bg-foreground text-background" : "hover:bg-accent/15")}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          )}
+          {!!queue.data?.length && visibleDays?.length === 0 && (
+            <EmptyState icon={ClipboardCheck} title="No matching days" body="Choose All days to see every submission waiting for review." />
+          )}
+          {visibleDays?.map((r) => {
             const on = sel?.u === r.userId && sel?.d === r.dayNumber;
             return (
               <button key={`${r.userId}-${r.dayNumber}`} onClick={() => setSel({ u: r.userId, d: r.dayNumber })} className={cn("logcard press flex w-full items-center gap-3 p-3 text-left", on && "bg-accent")} data-testid={`button-review-${r.userId}-${r.dayNumber}`}>
@@ -317,6 +358,7 @@ export function StaffReviews() {
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-bold">{r.userName}</div>
                   <div className="text-sm">Day {r.dayNumber} · {r.dayTitle}</div>
+                  <AttachmentCounts {...r} />
                   <div className="text-xs text-muted-foreground">{r.city} · {ago(r.submittedAt)}{r.redoCount ? ` · ${r.redoCount} redo` : ""}</div>
                 </div>
               </button>
@@ -335,9 +377,9 @@ export function StaffReviews() {
               </div>
               <ReviewPanel key={`${sel.u}-${sel.d}`} userId={sel.u} dayNumber={sel.d} onDone={() => setSel(null)} />
             </div>
-          ) : (
+          ) : visibleDays?.length ? (
             <div className="hidden lg:block"><EmptyState icon={ClipboardCheck} title="Pick a submission" body="Select one from the queue to see its checklist." /></div>
-          )}
+          ) : null}
         </div>
       </div>
     </div>
@@ -381,19 +423,19 @@ function IcLine({ foId, icId, canEdit }: { foId: number; icId: number | null | u
 }
 
 function AddHire({ open, onOpenChange }: { open: boolean; onOpenChange: (b: boolean) => void }) {
-  const { userId } = useSession();
+  const { userId, user } = useSession();
   const create = useCreateUser();
   const refresh = useRefreshAll();
   const { toast } = useToast();
-  const [f, setF] = useState({ name: "", email: "", mobile: "", city: "", language: "hi" as Language, stage: "ojt" as Stage, shadowingFoName: "", icId: "" });
+  const [f, setF] = useState({ name: "", email: "", mobile: "", city: "", language: "hi" as Language, stage: "ojt" as Stage, shadowingFoName: "", icId: "", trainerId: "" });
   const set = (k: keyof typeof f, v: string) => setF((p) => ({ ...p, [k]: v }));
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!f.name.trim() || !f.city.trim() || !f.email.trim()) { toast({ title: "Name, email and city are required", variant: "destructive" }); return; }
     create.mutate(
-      { data: { role: "fo", name: f.name.trim(), email: f.email.trim(), city: f.city.trim(), language: f.language, stage: f.stage, mobile: f.mobile || undefined, shadowingFoName: f.shadowingFoName || undefined, icId: f.icId ? Number(f.icId) : null, actorId: userId, sendPasswordEmail: false } },
+      { data: { role: "fo", name: f.name.trim(), email: f.email.trim(), city: f.city.trim(), language: f.language, stage: f.stage, trainerId: user?.role === "admin" && f.stage === "ojt" && f.trainerId ? Number(f.trainerId) : undefined, mobile: f.mobile || undefined, shadowingFoName: f.shadowingFoName || undefined, icId: f.stage === "production" && f.icId ? Number(f.icId) : undefined, actorId: userId, sendPasswordEmail: false } },
       {
-        onSuccess: (u) => { refresh(); toast({ title: `${u.name} added`, description: u.stage === "ojt" ? "Day 1 is ready for them." : "Added to production." }); onOpenChange(false); setF({ name: "", email: "", mobile: "", city: "", language: "hi", stage: "ojt", shadowingFoName: "", icId: "" }); },
+        onSuccess: (u) => { refresh(); toast({ title: `${u.name} added`, description: u.stage === "ojt" ? "Day 1 is ready for them." : "Added to production." }); onOpenChange(false); setF({ name: "", email: "", mobile: "", city: "", language: "hi", stage: "ojt", shadowingFoName: "", icId: "", trainerId: "" }); },
         onError: (er) => toast({ title: "Could not add", description: errMsg(er), variant: "destructive" }),
       },
     );
@@ -405,7 +447,7 @@ function AddHire({ open, onOpenChange }: { open: boolean; onOpenChange: (b: bool
         <DialogHeader><DialogTitle className="font-display text-2xl">Add new hire</DialogTitle></DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           <Field label="Full name"><input className={inputCls} value={f.name} onChange={(e) => set("name", e.target.value)} data-testid="input-name" /></Field>
-          <Field label="Email" hint="They sign in with just this email"><input type="email" className={inputCls} value={f.email} onChange={(e) => set("email", e.target.value)} data-testid="input-email" /></Field>
+          <Field label="Email" hint="They sign in with an email code or Google"><input type="email" className={inputCls} value={f.email} onChange={(e) => set("email", e.target.value)} data-testid="input-email" /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Mobile"><input className={inputCls} inputMode="tel" value={f.mobile} onChange={(e) => set("mobile", e.target.value)} data-testid="input-mobile" /></Field>
             <Field label="City"><CityInput value={f.city} onChange={(v) => set("city", v)} testId="input-city" /></Field>
@@ -423,7 +465,8 @@ function AddHire({ open, onOpenChange }: { open: boolean; onOpenChange: (b: bool
             </Field>
           </div>
           <Field label="Shadowing FO" hint="The experienced FO they'll follow during OJT"><input className={inputCls} value={f.shadowingFoName} onChange={(e) => set("shadowingFoName", e.target.value)} data-testid="input-shadowing" /></Field>
-          <Field label="IC (in-charge)" hint="Used to send updates and quizzes to an IC's FOs"><IcSelect value={f.icId} onChange={(v) => set("icId", v)} testId="select-ic" /></Field>
+          {f.stage === "production" && <Field label="IC (in-charge)" hint="Used to send updates and quizzes to an IC's FOs"><IcSelect value={f.icId} onChange={(v) => set("icId", v)} testId="select-ic" /></Field>}
+          {user?.role === "admin" && f.stage === "ojt" && <TrainerSelect label="Trainer" value={f.trainerId} onChange={v => set("trainerId", v)} testId="select-hire-trainer" />}
           <Btn type="submit" variant="accent" size="lg" className="w-full" disabled={create.isPending} testId="button-create-hire"><UserPlus className="h-5 w-5" /> {create.isPending ? "Adding..." : "Add to roster"}</Btn>
         </form>
       </DialogContent>
@@ -441,9 +484,14 @@ const FO_TABS: { key: FoTab; label: string; sub: string; icon: typeof Users }[] 
   { key: "production", label: "Production", sub: "FOs working in the field.", icon: Factory },
 ];
 
+const indiaDay = (date: Date) => date.toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
+
 export function StaffFos() {
   const { user } = useSession();
-  const ov = useGetOjtOverview();
+  const ov = useGetOjtOverview({ query: { queryKey: getGetOjtOverviewQueryKey(), refetchInterval: 60_000 } });
+  const today = indiaDay(new Date());
+  const [selectedDay, setSelectedDay] = useState("");
+  const day = selectedDay || today;
   const [tab, setTab] = useState<FoTab>(() => (new URLSearchParams(window.location.search).get("tab") as FoTab) || "all");
   const [status, setStatus] = useState("all");
   const [city, setCity] = useState("all");
@@ -454,7 +502,18 @@ export function StaffFos() {
   const counts = { all: all.length, ojt: 0, ready: 0, production: 0 };
   for (const f of all) counts[tabOf(f)]++;
   const list = all.filter((f) => (tab === "all" || tabOf(f) === tab) && (status === "all" || f.status === status) && (city === "all" || f.city === city));
-  const isAdmin = user?.role === "admin";
+  const daily = useDailyAttendance(day, "ojt");
+  const marks = new Map(daily.data?.records.map(r => [r.userId, r]));
+  const attendance = (f: (typeof all)[number]) => marks.get(f.userId)?.status === "Present";
+  const showAttendance = tab !== "production";
+  const trainees = list.filter(f => f.stage === "ojt");
+  const present = trainees.filter(attendance).length;
+  function attendanceText(f: (typeof all)[number]) {
+    const mark = marks.get(f.userId);
+    if (!mark) return daily.isLoading ? "Loading…" : "—";
+    return mark.manual ? `${mark.status} · Manual` : mark.status === "Present" ? `Present · ${mark.evidence}` : mark.status;
+  }
+  const canAddFo = user?.role === "admin" || user?.role === "trainer";
   const { toast } = useToast();
   /** One row per FO currently shown (tab + filters), in the same order as the screen. */
   const downloadProgress = () => {
@@ -467,18 +526,19 @@ export function StaffFos() {
       f.certified ? "Yes" : "No",
       f.status === "on_hold" ? "Yes" : f.status === "retraining" ? "Retraining" : "No",
       f.lastSignInAt ? format(new Date(f.lastSignInAt), "yyyy-MM-dd HH:mm") : "Never",
+      ...(showAttendance ? [day, attendanceText(f), String(f.ojtLogins?.length ?? 0)] : []),
     ].map(sheetSafe));
     const date = new Date().toISOString().slice(0, 10);
     const scope = [tab !== "all" ? tab : "", status !== "all" ? status.replace("_", "-") : "", city !== "all" ? city.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-") : ""].filter(Boolean).join("-");
-    downloadCsv(`fo-progress-${scope ? `${scope}-` : ""}${date}.csv`, [["FO ID", "Name", "Email", "City", "IC", "Stage", "OJT day", "Final quiz", "Certified", "On hold", "Last sign-in"], ...rows]);
+    downloadCsv(`fo-progress-${scope ? `${scope}-` : ""}${date}.csv`, [["FO ID", "Name", "Email", "City", "IC", "Stage", "OJT day", "Final quiz", "Certified", "On hold", "Last sign-in", ...(showAttendance ? ["Attendance date (IST)", "OJT attendance", "Total OJT login days"] : [])], ...rows]);
     toast({ title: `Downloaded ${rows.length} ${rows.length === 1 ? "FO" : "FOs"}`, description: "Opens in Excel. Only the FOs matching your current tab and filters are included." });
   };
   return (
     <div>
       <PageTitle kicker="Roster" title="Field Officers" action={
         <div className="flex flex-wrap items-center gap-2">
-          <Btn variant="outline" disabled={!ov.data || list.length === 0} onClick={downloadProgress} testId="button-download-progress"><Download className="h-5 w-5" /> Download progress</Btn>
-          {isAdmin ? <Btn variant="accent" onClick={() => setOpen(true)} testId="button-add-hire"><UserPlus className="h-5 w-5" /> Add new hire</Btn> : <span className="text-sm text-muted-foreground">Only admins can add people</span>}
+          <Btn variant="outline" disabled={!ov.data || list.length === 0 || (showAttendance && !daily.data)} onClick={downloadProgress} testId="button-download-progress"><Download className="h-5 w-5" /> Download progress</Btn>
+          {canAddFo && <Btn variant="accent" onClick={() => setOpen(true)} testId="button-add-hire"><UserPlus className="h-5 w-5" /> Add new hire</Btn>}
         </div>
       } />
       <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist">
@@ -495,6 +555,18 @@ export function StaffFos() {
         <select className={inputCls} value={status} onChange={(e) => setStatus(e.target.value)} data-testid="filter-status"><option value="all">All statuses</option><option value="active">Active</option><option value="retraining">Retraining</option><option value="on_hold">On hold</option></select>
         <select className={inputCls} value={city} onChange={(e) => setCity(e.target.value)} data-testid="filter-city"><option value="all">All cities</option>{cities.map((c) => <option key={c} value={c}>{c}</option>)}</select>
       </div>
+      {showAttendance && ov.data && (
+        <section className="logcard mb-5 flex flex-wrap items-center justify-between gap-3 p-4">
+          <div className="min-w-0 flex-1 basis-60">
+            <h2 className="font-display text-lg font-bold">OJT attendance</h2>
+            <p className="font-bold text-primary">{daily.isError ? "Attendance unavailable" : !daily.data ? "Loading…" : `${present} of ${trainees.length} current OJT FOs present`}</p>
+            <p className="text-sm text-muted-foreground">First sign-in each day, India time, with manual corrections. <Link className="underline" href="/staff/attendance">View attendance</Link></p>
+          </div>
+          <label className="block w-full min-w-0 text-sm font-bold sm:w-auto">Attendance date (IST)
+            <input type="date" className={cn(inputCls, "mt-1 min-w-0")} max={today} value={day} onChange={e => setSelectedDay(e.target.value <= today ? e.target.value : "")} />
+          </label>
+        </section>
+      )}
       {ov.isLoading && <LoadingList />}
       {ov.isError && <ErrorState error={ov.error} onRetry={() => ov.refetch()} />}
       {ov.data && list.length === 0 && <EmptyState icon={Users} title="No one here" body={tab === "ready" ? "No one has finished OJT and is waiting to move to Production." : "Try clearing a filter."} />}
@@ -516,7 +588,11 @@ export function StaffFos() {
                   {tabOf(f) === "ready" && <Pill className="border-foreground bg-ok text-ok-foreground">Ready for Production</Pill>}
                   {f.stage !== "production" && f.ojtResult && f.ojtResult !== "pass" && <ResultPill result={f.ojtResult} />}
                 </div>
+                {f.stage === "ojt" && <div className="text-sm break-words" data-testid={`roster-trainer-${f.userId}`}>OJT trainer: {f.trainerName ?? "Unassigned"}</div>}
                 <div className="text-sm text-muted-foreground">{f.city} · {f.stage === "production" ? "Production" : f.ojtComplete ? "OJT complete" : `Day ${f.currentDay}`}{f.averagePercent != null ? ` · avg ${pct(f.averagePercent)}` : ""}{f.shadowingFoName ? ` · with ${f.shadowingFoName}` : ""}</div>
+                {showAttendance && (f.stage === "ojt" || !!f.ojtLogins?.length) && (
+                  <div className="mt-1 text-sm"><span className={attendance(f) ? "font-bold text-primary" : "text-muted-foreground"}>{attendanceText(f)}</span> · OJT login days: {f.ojtLogins?.length ?? 0}</div>
+                )}
                 <div className="mt-2 flex items-center gap-1">
                   {[1, 2, 3, 4, 5].map((n) => <span key={n} className={cn("h-2 flex-1 rounded-full", n <= f.approvedCount ? "bg-ok" : "bg-foreground/15")} />)}
                   {f.waitingReview > 0 && <Pill className="ml-2 border-info bg-info text-info-foreground">{f.waitingReview} review</Pill>}
@@ -531,7 +607,7 @@ export function StaffFos() {
       </section>
         );
       })}
-      {isAdmin && <AddHire open={open} onOpenChange={setOpen} />}
+      {canAddFo && <AddHire open={open} onOpenChange={setOpen} />}
     </div>
   );
 }
@@ -544,6 +620,8 @@ export function StaffFoDetail() {
   const prog = useGetOjtProgress(id, { query: { enabled: id > 0, queryKey: getGetOjtProgressQueryKey(id) } });
   const cert = useGetUserCertificate(id, { query: { enabled: id > 0, retry: false, queryKey: getGetUserCertificateQueryKey(id) } });
   const setStage = useSetUserStage();
+  const [stageDialog, setStageDialog] = useState<"override" | "return" | null>(null);
+  const [returnMode, setReturnMode] = useState<"resume" | "restart" | null>(null);
   const hold = useHoldUser();
   const release = useReleaseUser();
   const refresh = useRefreshAll();
@@ -580,16 +658,19 @@ export function StaffFoDetail() {
               {!isAdmin && <IcLine foId={fo.id} icId={fo.icId} canEdit={false} />}
             </div>
             {isAdmin && <IcLine foId={fo.id} icId={fo.icId} canEdit />}
+            {fo.stage === "ojt" && <TrainerLine fo={fo} canEdit={isAdmin} />}
             {fo.status === "on_hold" && <p className="mt-2 rounded-lg bg-destructive/10 p-2"><b>Hold:</b> {fo.holdReason} {fo.heldByName && `— ${fo.heldByName}, ${fmtDate(fo.heldAt)}`}</p>}
             {fo.productionMovedAt && <p className="mt-2 text-sm text-muted-foreground">Moved to production {fmtDate(fo.productionMovedAt)}{fo.productionMovedByName ? ` by ${fo.productionMovedByName}` : ""}</p>}
           </div>
         </div>
         <div className="mt-5 flex flex-wrap gap-2 border-t-2 border-dashed pt-4">
-          {fo.stage !== "production" ? (
-            <Btn variant="ok" disabled={!canProd || setStage.isPending} onClick={() => setStage.mutate({ userId: id, data: { stage: "production", actorId } }, cb("Moved to production"))} testId="button-move-production"><Factory className="h-4 w-4" /> Move to Production</Btn>
-          ) : (
-            <Btn variant="outline" disabled={setStage.isPending} onClick={() => setStage.mutate({ userId: id, data: { stage: "ojt", actorId } }, cb("Moved back to OJT"))} testId="button-move-ojt"><GraduationCap className="h-4 w-4" /> Move back to OJT</Btn>
-          )}
+          {fo.role === "fo" && me?.role !== "viewer" && (fo.stage !== "production" ? (
+            <Btn variant="ok" disabled={(!canProd && !isAdmin) || prog.isLoading || setStage.isPending}
+              onClick={() => canProd ? setStage.mutate({ userId: id, data: { stage: "production", actorId } }, cb("Moved to production")) : setStageDialog("override")}
+              testId="button-move-production"><Factory className="h-4 w-4" /> Move to Production</Btn>
+          ) : isAdmin && (
+            <Btn variant="outline" disabled={setStage.isPending} onClick={() => { setReturnMode(null); setStageDialog("return"); }} testId="button-move-ojt"><GraduationCap className="h-4 w-4" /> Move back to OJT</Btn>
+          ))}
           {fo.status === "active" ? (
             <Btn variant="danger" onClick={() => setHoldOpen(true)} testId="button-hold"><PauseCircle className="h-4 w-4" /> Put on hold</Btn>
           ) : (
@@ -597,8 +678,47 @@ export function StaffFoDetail() {
           )}
           {cert.data && <Btn variant="outline" onClick={() => setCertOpen(true)} testId="button-view-cert"><Award className="h-4 w-4" /> Certificate</Btn>}
         </div>
-        {fo.stage !== "production" && !canProd && prodBlocker && <p className="mt-2 text-sm text-muted-foreground" data-testid="text-prod-blocker">{prodBlocker}</p>}
+        {fo.stage !== "production" && !canProd && prodBlocker && <p className="mt-2 text-sm text-muted-foreground" data-testid="text-prod-blocker">{isAdmin ? "Requirements not met. You can confirm an admin override to move this FO early." : prodBlocker}</p>}
       </div>
+
+      {isAdmin && stageDialog && (
+        <Dialog open onOpenChange={open => { if (!open && !setStage.isPending) setStageDialog(null); }}>
+          <DialogContent className="max-h-[90dvh] overflow-y-auto bg-background sm:max-w-md">
+            <DialogHeader><DialogTitle>{stageDialog === "override" ? "Move to Production early?" : "Move back to OJT?"}</DialogTitle></DialogHeader>
+            <p className="font-bold">{fo.name} · {fo.foCode} · {fo.city}</p>
+            {stageDialog === "override" ? (
+              <p>{p ? "This FO has not met all OJT and final quiz requirements." : "Training eligibility could not be verified."} Moving them to Production gives them Production access without marking training as passed or issuing a certificate.</p>
+            ) : (
+              <fieldset className="space-y-3" disabled={setStage.isPending}>
+                <legend className="font-bold">How should this FO continue training?</legend>
+                {(["resume", "restart"] as const).map(mode => (
+                  <label key={mode} className="flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3 has-[:checked]:border-primary">
+                    <input className="mt-1" type="radio" name="return-mode" checked={returnMode === mode} onChange={() => setReturnMode(mode)} />
+                    <span><b>{mode === "resume" ? "Resume previous progress" : "Restart from Day 1"}</b>
+                      <span className="block text-sm text-muted-foreground">{mode === "resume" ? "Keep checklist progress, scores and final quiz results." : "Archive the current checklist and scores. All five days and the final quiz must be completed again. Attendance and quiz history are preserved."}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Btn variant="outline" disabled={setStage.isPending} onClick={() => setStageDialog(null)}>Cancel</Btn>
+              <Btn variant="accent" testId="button-confirm-stage" disabled={setStage.isPending || (stageDialog === "return" && !returnMode)} onClick={() => {
+                const override = stageDialog === "override";
+                if (!override && !returnMode) return;
+                setStage.mutate({ userId: id, data: override ? { stage: "production", actorId, adminOverride: true } : { stage: "ojt", actorId, returnMode: returnMode! } }, {
+                  onSuccess: async () => {
+                    setStageDialog(null);
+                    await refresh();
+                    toast({ title: override ? "Moved to Production by admin override" : returnMode === "restart" ? "OJT restarted from Day 1" : "OJT progress resumed" });
+                  },
+                  onError: e => toast({ title: "Stage change failed", description: errMsg(e), variant: "destructive" }),
+                });
+              }}>{setStage.isPending ? "Saving…" : stageDialog === "override" ? "Confirm override" : returnMode === "restart" ? "Restart from Day 1" : "Move to OJT"}</Btn>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[3fr_2fr]">
         <section className="logcard p-5">

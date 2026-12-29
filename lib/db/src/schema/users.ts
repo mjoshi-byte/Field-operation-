@@ -20,6 +20,7 @@ export const usersTable = pgTable("users", {
   shadowingFoName: text("shadowing_fo_name"),
   // The FO's in-charge: a supervisor or trainer. Used to send updates/quizzes to "FOs under an IC".
   icId: integer("ic_id").references((): AnyPgColumn => usersTable.id, { onDelete: "set null" }),
+  trainerId: integer("trainer_id").references((): AnyPgColumn => usersTable.id, { onDelete: "set null" }),
   // Set when an admin gives a temporary password (or after a code sign-in): the person must choose their own before using the app.
   mustChangePassword: boolean("must_change_password").notNull().default(false),
   ojtCompletedAt: timestamp("ojt_completed_at", { withTimezone: true }),

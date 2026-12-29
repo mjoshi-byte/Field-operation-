@@ -1,3 +1,5 @@
+import { useDayEvidence } from "@/components/ojt-evidence";
+import { FoLeaderboard } from "./leaderboard";
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Link, useParams } from "wouter";
@@ -21,7 +23,7 @@ import { DayScoreLine, ScoreSheet } from "@/components/score-sheet";
 
 export function useMyProgress() {
   const { userId } = useSession();
-  return useGetOjtProgress(userId, { query: { enabled: userId > 0, queryKey: getGetOjtProgressQueryKey(userId) } });
+  return useGetOjtProgress(userId, { query: { enabled: userId > 0, refetchOnWindowFocus: true, queryKey: getGetOjtProgressQueryKey(userId) } });
 }
 
 function dayDone(d: OjtDayProgress) {
@@ -81,6 +83,7 @@ export function FoHome() {
       <StaggerItem>
         <div className="font-mono text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">{user.city} · {user.stage === "production" ? "Production" : "On-the-job training"}</div>
         <h1 className="mt-1 font-display text-4xl font-extrabold leading-tight" data-testid="text-greeting">Namaste, {user.name.split(" ")[0]}.</h1>
+        <Link href="/fo/attendance" className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-xl border-2 border-foreground bg-card px-4 font-bold"><CheckCircle2 className="h-5 w-5" />My attendance<ChevronRight className="h-4 w-4" /></Link>
         {user.shadowingFoName && user.stage === "ojt" && <p className="mt-1 text-lg text-muted-foreground">Shadowing <b className="text-foreground">{user.shadowingFoName}</b></p>}
       </StaggerItem>
 
@@ -102,6 +105,10 @@ export function FoHome() {
             <p className="mt-1 text-lg">A recent quiz didn't clear the pass mark. Your trainer will go through the material with you again.</p>
           </div>
         </StaggerItem>
+      )}
+
+      {(user.stage === "ojt" || user.stage === "production") && (
+        <StaggerItem><FoLeaderboard key={`${user.id}-${user.stage}`} stage={user.stage} userId={user.id} /></StaggerItem>
       )}
 
       {user.stage === "production" && (
@@ -207,7 +214,7 @@ export function FoJourney() {
 
   return (
     <div>
-      <PageTitle kicker="Five-day journey" title="On-the-job training" sub="Each day unlocks once your trainer approves the day before. Photos, videos and reports still go through the usual process." />
+      <PageTitle kicker="Five-day journey" title="On-the-job training" sub="Each day unlocks once your trainer approves the day before. You can attach optional photos and videos to each check. Send reports as usual." />
       {progress.isLoading && <LoadingList rows={5} />}
       {progress.isError && <ErrorState error={progress.error} onRetry={() => progress.refetch()} />}
       {p && (
@@ -281,7 +288,7 @@ export function FoJourney() {
 export function FoDay() {
   const params = useParams<{ dayNumber: string }>();
   const n = Number(params.dayNumber);
-  const { userId } = useSession();
+  const { userId, user } = useSession();
   const progress = useMyProgress();
   const day = progress.data?.days.find((d) => d.dayNumber === n);
   const [checked, setChecked] = useState<string[]>([]);
@@ -289,23 +296,25 @@ export function FoDay() {
   const qc = useQueryClient();
   const update = useUpdateOjtDayChecks();
   const submit = useSubmitOjtDay();
+  const editable = day?.status === "in_progress" || day?.status === "needs_redo";
+  const evidence = useDayEvidence(progress.data, n, editable && user?.stage === "ojt", submit.isPending);
   const refresh = useRefreshAll();
   const { toast } = useToast();
 
   useEffect(() => {
     if (!day) return;
-    const k = `${n}-${day.status}`;
+    const k = `${userId}-${progress.data?.attemptNumber}-${n}-${day.status}`;
     if (initKey.current !== k) {
       initKey.current = k;
       setChecked(day.checked);
     }
-  }, [day, n]);
+  }, [day, n, userId, progress.data?.attemptNumber]);
 
   if (progress.isLoading) return <LoadingList rows={4} />;
   if (progress.isError) return <ErrorState error={progress.error} onRetry={() => progress.refetch()} />;
   if (!day) return <EmptyState icon={Lock} title="No such day" body="OJT has five days." action={<Link href="/fo/ojt" className="font-bold underline">Back to journey</Link>} />;
 
-  const editable = day.status === "in_progress" || day.status === "needs_redo";
+
   // Count only ticks for sub-items on the current checklist.
   const ids = day.items.flatMap((i) => i.subcheckIds);
   const tickedCount = ids.filter((id) => checked.includes(id)).length;
@@ -329,7 +338,10 @@ export function FoDay() {
       { userId, dayNumber: n },
       {
         onSuccess: () => { refresh(); toast({ title: `Day ${n} sent for review`, description: "Your trainer will check it. You'll see the result here." }); },
-        onError: (e) => toast({ title: "Could not submit", description: errMsg(e), variant: "destructive" }),
+        onError: (e) => {
+          if (errStatus(e) === 409) void progress.refetch();
+          toast({ title: "Could not submit", description: errMsg(e), variant: "destructive" });
+        },
       },
     );
 
@@ -365,18 +377,20 @@ export function FoDay() {
       {day.status !== "locked" && (
         <>
           <div className="mb-4 flex items-start gap-3 rounded-xl bg-secondary p-3 text-[15px]">
-            <Camera className="mt-0.5 h-5 w-5 shrink-0" /> Photos, videos and reports are sent through the existing process — not this app. Tick only what you actually did.
+            <Camera className="mt-0.5 h-5 w-5 shrink-0" /> Photos and videos are optional (up to 500 MB each). Send reports as usual. Tick only what you actually did.
           </div>
           {day.status === "approved" && day.scores ? (
-            <ScoreSheet items={day.items} checked={day.checked} scores={day.scores} />
+            <ScoreSheet evidence={evidence.render} items={day.items} checked={day.checked} scores={day.scores} />
           ) : (
-            <Checklist items={day.items} checked={checked} editable={editable} onToggle={toggle} />
+            <Checklist evidence={evidence.render} items={day.items} checked={checked} editable={editable} onToggle={toggle} />
           )}
+          {evidence.extra}
         </>
       )}
 
       {editable && (
         <div className="fixed inset-x-0 bottom-[68px] z-20 border-t-2 border-foreground bg-background/95 p-3 backdrop-blur">
+          {evidence.incomplete && <p role="status" className="mb-1 text-center text-sm font-bold">Finish or remove incomplete uploads to submit.</p>}
           <div className="mx-auto flex max-w-3xl items-center gap-3">
             <div className="flex-1">
               <div className="h-3 overflow-hidden rounded-full border-2 border-foreground bg-card">
@@ -384,7 +398,7 @@ export function FoDay() {
               </div>
               <div className="mt-1 font-mono text-xs font-bold">{tickedCount}/{day.totalChecks} ticked</div>
             </div>
-            <Btn variant={allDone ? "accent" : "outline"} size="lg" disabled={!allDone || submit.isPending} onClick={send} testId="button-submit-day">
+            <Btn variant={allDone ? "accent" : "outline"} size="lg" disabled={!allDone || evidence.incomplete || update.isPending || submit.isPending} onClick={send} testId="button-submit-day">
               <Send className="h-5 w-5" /> {submit.isPending ? "Sending..." : "Submit for review"}
             </Btn>
           </div>

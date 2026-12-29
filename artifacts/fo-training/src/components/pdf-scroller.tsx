@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { GlobalWorkerOptions, getDocument, type PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { Check, ChevronsDown, Loader2, Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
+import { SharePdf } from "./share-pdf";
 import { cn } from "@/lib/utils";
 
 // Legacy build so the reader also works on older phone browsers.
@@ -60,7 +61,7 @@ function Page({ doc, n, size, width }: { doc: PDFDocumentProxy; n: number; size:
 /**
  * Shows a PDF page by page inside its own scroll box and reports once the reader has scrolled to the last page's end.
  */
-export function PdfScroller({ url, onReachedEnd, onFail, testId }: { url: string; onReachedEnd: () => void; onFail: () => void; testId?: string }) {
+export function PdfScroller({ url, onReachedEnd, onFail, testId, shareName }: { shareName?: string; url: string; onReachedEnd: () => void; onFail: () => void; testId?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [sizes, setSizes] = useState<PageSize[]>([]);
@@ -277,6 +278,7 @@ export function PdfScroller({ url, onReachedEnd, onFail, testId }: { url: string
       className={cn("overflow-hidden border-foreground/20", full ? "fixed inset-0 z-[100] flex flex-col bg-background" : "rounded-lg border-2")}
       data-testid={testId}
     >
+      {doc && shareName && <SharePdf doc={doc} name={shareName} />}
       {doc && (
         <div className="flex items-center justify-between gap-2 border-b-2 border-foreground/20 bg-card px-2 py-1.5">
           <div className="flex items-center gap-1">

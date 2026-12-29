@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "wouter";
+import { Link } from "wouter";
 import { BookOpen, CheckCircle2, ChevronRight, ExternalLink, FileQuestion, Inbox, ShieldCheck, XCircle } from "lucide-react";
 import {
-  useListUpdates, getListUpdatesQueryKey, useGetUserUpdate, getGetUserUpdateQueryKey, useOpenUpdate, useAcknowledgeUpdate, useGetQuiz, getGetQuizQueryKey,
+  useListLibraryItems, getListLibraryItemsQueryKey, useListUpdates, getListUpdatesQueryKey, useGetUserUpdate, getGetUserUpdateQueryKey, useOpenUpdate, useAcknowledgeUpdate, useGetQuiz, getGetQuizQueryKey,
   useListQuizzes, getListQuizzesQueryKey, useListUserAttempts, getListUserAttemptsQueryKey,
   useGetOjtHistory, getGetOjtHistoryQueryKey,
 } from "@workspace/api-client-react";
@@ -12,7 +12,7 @@ import { errMsg, fmtDate, fmtDateTime, ago } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
 import { Btn, Countdown, EmptyState, ErrorState, LoadingList, PageTitle, Pill, SkeletonBlock, Stagger, StaggerItem, StatusPill, UPDATE_STATUS, inputCls } from "@/components/bits";
 import { QuizRunner } from "@/components/quiz-runner";
-import { LibraryBrowser } from "@/components/library-browser";
+import { ItemRow, LibraryBrowser } from "@/components/library-browser";
 import { UpdateAttachments } from "@/components/update-attachments";
 import { ContentLanguageToggle, langProps, useContentLanguage } from "@/components/content-language";
 
@@ -47,33 +47,65 @@ export function FoUpdates() {
   );
 }
 
-export function FoUpdateDetail() {
-  const params = useParams<{ updateId: string }>();
-  const id = Number(params.updateId);
-  const { userId } = useSession();
-  const q = useGetUserUpdate(userId, id, { query: { enabled: userId > 0 && id > 0, queryKey: getGetUserUpdateQueryKey(userId, id) } });
+function Unavailable({ section }: { section: 'updates' | 'library' }) {
+  const { user } = useSession();
+  return <div>
+    <EmptyState icon={Inbox} title="Item unavailable" body="This item may have been removed or isn't available to your account." />
+    <Link className="inline-flex min-h-11 items-center font-bold underline" href={`/${user?.role === 'fo' ? 'fo' : 'staff'}/${section}`}>Back to {section === 'library' ? 'Library' : 'updates'}</Link>
+  </div>;
+}
+
+export function LibraryDetail({ id }: { id: number }) {
+  const { user, userId } = useSession();
+  // The server returns visible parent items, including all folders and their translations.
+  const q = useListLibraryItems(undefined, { query: {
+    queryKey: [...getListLibraryItemsQueryKey(), 'reader', userId, user?.role, id],
+    gcTime: 0,
+    refetchInterval: query => {
+      const item = query.state.data?.find(i => i.id === id);
+      return item?.previewStatus === 'pending' || item?.versions?.some(v => v.previewStatus === 'pending') ? 5000 : false;
+    },
+  } });
+  if (q.isLoading) return <LoadingList rows={2} />;
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  const item = q.data?.find(i => i.id === id);
+  if (!item) return <Unavailable section="library" />;
+  return <div>
+    <Link href={user?.role === 'fo' ? '/fo/library' : '/staff/library'} className="mb-3 inline-flex min-h-11 items-center font-bold hover:underline">&larr; All Library items</Link>
+    <div className="mb-2 break-words text-sm font-bold text-muted-foreground">{[item.topic, item.folder].filter(Boolean).join(' / ')}</div>
+    <ItemRow key={item.id} item={item} defaultOpen canManage={false} />
+  </div>;
+}
+
+export function FoUpdateDetail({ id }: { id: number }) {
+  const { userId, user } = useSession();
+  const isFo = user?.role === 'fo';
+  const reader = useGetUserUpdate(userId, id, { query: { enabled: isFo, retry: false, gcTime: 0, queryKey: getGetUserUpdateQueryKey(userId, id) } });
+  // Staff already have access through their management list. Preview without creating receipts.
+  const preview = useListUpdates(undefined, { query: { enabled: !isFo, gcTime: 0, queryKey: [...getListUpdatesQueryKey(), 'preview', userId, id] } });
+  const q = isFo ? reader : preview;
   const open = useOpenUpdate();
   const ack = useAcknowledgeUpdate();
   const refresh = useRefreshAll();
   const { toast } = useToast();
   const opened = useRef(false);
   const [retake, setRetake] = useState(false);
-  const u = q.data;
+  const u = q.isError ? undefined : isFo ? reader.data : preview.data?.find(post => post.id === id);
   const status = u?.userStatus ?? "new";
   const showQuiz = status === "acknowledged" || retake;
   const [lang, setLang] = useContentLanguage(u?.versions?.map((v) => v.language) ?? []);
   const quiz = useGetQuiz(u?.quizId ?? 0, { query: { enabled: !!u?.quizId && (showQuiz || status === "failed"), queryKey: getGetQuizQueryKey(u?.quizId ?? 0) } });
 
   useEffect(() => {
-    if (u && status === "new" && !opened.current) {
+    if (isFo && u && status === "new" && !opened.current) {
       opened.current = true;
       open.mutate({ updateId: id, data: { userId } }, { onSuccess: () => refresh() });
     }
-  }, [u, status, id, userId, open, refresh]);
+  }, [isFo, u, status, id, userId, open, refresh]);
 
   if (q.isLoading) return <LoadingList rows={3} />;
-  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  if (!u) return null;
+  if (q.isError && ![403, 404].includes((q.error as { status?: number }).status ?? 0)) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  if (!u) return <Unavailable section="updates" />;
   // The version being read; status, deadline and quiz stay with the one update.
   const shown = (lang !== "en" && u.versions?.find((v) => v.language === lang)) || u;
 
@@ -85,12 +117,12 @@ export function FoUpdateDetail() {
 
   return (
     <div>
-      <Link href="/fo/updates" className="mb-3 inline-flex min-h-11 items-center font-bold hover:underline">&larr; All updates</Link>
+      <Link href={isFo ? "/fo/updates" : "/staff/updates"} className="mb-3 inline-flex min-h-11 items-center font-bold hover:underline">&larr; All updates</Link>
       <ContentLanguageToggle available={u.versions?.map((v) => v.language) ?? []} value={lang} onChange={setLang} className="mb-3" testId="toggle-update-language" />
       <div {...langProps(lang)}>
         <PageTitle kicker={`Published ${fmtDate(u.publishedAt)} by ${u.publishedByName}`} title={shown.title} sub={shown.description} />
       </div>
-      <div className="mb-5 flex flex-wrap gap-2"><StatusPill map={UPDATE_STATUS} status={status} testId="status-update" />{status !== "passed" && <Countdown deadline={u.deadline} />}</div>
+      {isFo && <div className="mb-5 flex flex-wrap gap-2"><StatusPill map={UPDATE_STATUS} status={status} testId="status-update" />{status !== "passed" && <Countdown deadline={u.deadline} />}</div>}
 
       {!showQuiz && (
         <article className="logcard ruled mb-5 p-5" data-testid="text-update-body">
@@ -105,7 +137,7 @@ export function FoUpdateDetail() {
       )}
       {!showQuiz && <UpdateAttachments attachments={u.attachments ?? []} onAcked={() => q.refetch()} />}
 
-      {(status === "new" || status === "opened") && (
+      {isFo && (status === "new" || status === "opened") && (
         <div className="logcard bg-secondary p-5">
           <p className="mb-3 text-lg">Read the whole update. When you understand it, acknowledge — the quiz starts right away.</p>
           <Btn size="lg" variant="accent" className="w-full" disabled={status !== "opened" || ack.isPending} onClick={doAck} testId="button-acknowledge">
@@ -114,7 +146,7 @@ export function FoUpdateDetail() {
         </div>
       )}
 
-      {showQuiz && (quiz.isLoading ? <SkeletonBlock className="h-72" /> : quiz.isError ? <ErrorState error={quiz.error} onRetry={() => quiz.refetch()} /> : quiz.data ? <QuizRunner quiz={quiz.data} userId={userId} startLanguage={lang} /> : null)}
+      {showQuiz && (quiz.isLoading ? <SkeletonBlock className="h-72" /> : quiz.isError ? <ErrorState error={quiz.error} onRetry={() => quiz.refetch()} /> : quiz.data ? <QuizRunner quiz={quiz.data} userId={userId} startLanguage={lang} retrying={status === "failed"} /> : null)}
 
       {!showQuiz && (status === "passed" || status === "failed") && (
         <div className={cn("rounded-2xl border-2 border-foreground p-5 shadow-[4px_4px_0_hsl(var(--foreground))]", status === "passed" ? "bg-ok text-ok-foreground" : "bg-destructive text-destructive-foreground")}>
@@ -122,7 +154,10 @@ export function FoUpdateDetail() {
             {status === "passed" ? <CheckCircle2 className="h-7 w-7" /> : <XCircle className="h-7 w-7" />} Quiz {status} {u.bestScore != null && `· ${Math.round(u.bestScore)}%`}
           </div>
           {status === "failed" && quiz.data?.allowRetake && (
-            <Btn variant="outline" className="mt-4" onClick={() => setRetake(true)} testId="button-retake-update">Retake quiz</Btn>
+            <div className="mt-4">
+              <p>You can submit another attempt five minutes after your last submission.</p>
+              <Btn variant="outline" className="mt-4" onClick={() => setRetake(true)} testId="button-retake-update">Retake quiz</Btn>
+            </div>
           )}
         </div>
       )}
@@ -157,26 +192,6 @@ export function FoQuizzes() {
           </StaggerItem>
         ))}
       </Stagger>
-    </div>
-  );
-}
-
-export function FoQuizTake() {
-  const params = useParams<{ quizId: string }>();
-  const id = Number(params.quizId);
-  const { userId } = useSession();
-  const q = useGetQuiz(id, { query: { enabled: id > 0, queryKey: getGetQuizQueryKey(id) } });
-  return (
-    <div>
-      <Link href="/fo/quizzes" className="mb-3 inline-flex min-h-11 items-center font-bold hover:underline">&larr; All quizzes</Link>
-      {q.isLoading && <SkeletonBlock className="h-80" />}
-      {q.isError && <ErrorState error={q.error} onRetry={() => q.refetch()} />}
-      {q.data && (
-        <>
-          <PageTitle kicker={`Pass mark ${q.data.passMark}%`} title={q.data.title} sub={q.data.description ?? undefined} />
-          <QuizRunner quiz={q.data} userId={userId} />
-        </>
-      )}
     </div>
   );
 }

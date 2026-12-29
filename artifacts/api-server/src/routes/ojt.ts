@@ -1,14 +1,19 @@
+import evidenceRouter from './ojt-evidence';
+import { assertNoPending, lockRun } from '../lib/ojt-evidence';
 import { Router, type IRouter } from "express";
 import { and, desc, eq } from "drizzle-orm";
-import { db, ojtDayProgressTable, ojtEventsTable, ojtAttemptsTable, usersTable, certificatesTable } from "@workspace/db";
+import { db, ojtEvidenceTable, ojtDayProgressTable, ojtEventsTable, ojtAttemptsTable, usersTable, certificatesTable } from "@workspace/db";
 import { UpdateOjtDayChecksBody, ReviewOjtDayBody, SaveOjtChecklistBody } from "@workspace/api-zod";
 import { intParam, parseBody, getUserOr404, getStaff, logActivity, HttpError, assertSelf, assertSelfOrStaff } from "../lib/http";
 import { TOTAL_DAYS, MAX_REDOS } from "../lib/checklist";
 import { buildDays, getProgress, getFinalQuiz, serializeCertificate, getChecklist, saveChecklist, apiChecklist, dayIds, scorecardOf } from "../lib/ojt";
+import { logger } from "../lib/logger";
 import { publicQuiz } from "./quizzes";
-import { appOrigin, notifyOjtRestart } from "../lib/notify";
+import { assertCanSeeQuiz } from "../lib/audience";
+import { appOrigin, notifyOjtRestart, queueOjtRestart } from "../lib/notify";
 
 const router: IRouter = Router();
+router.use(evidenceRouter);
 
 router.get("/ojt/checklist", async (_req, res): Promise<void> => {
   res.json(apiChecklist(await getChecklist()));
@@ -25,6 +30,7 @@ router.put("/ojt/checklist", async (req, res): Promise<void> => {
 router.get("/ojt/final-quiz", async (req, res): Promise<void> => {
   const q = await getFinalQuiz();
   if (!q) throw new HttpError(404, "Final quiz not configured");
+  await assertCanSeeQuiz(req, q);
   res.json(publicQuiz(req, q));
 });
 
@@ -32,7 +38,12 @@ router.get("/users/:userId/ojt", async (req, res): Promise<void> => {
   const userId = intParam(req, "userId");
   assertSelfOrStaff(req, userId);
   await getUserOr404(userId);
-  res.json(await getProgress(userId));
+  const progress = await getProgress(userId);
+  const attemptNumber = (progress.pastAttempts[0]?.attemptNumber ?? 0) + 1;
+  const rows = await db.select().from(ojtEvidenceTable).where(eq(ojtEvidenceTable.userId, userId));
+  const evidence = rows.filter(r => r.ready || (req.me?.id === userId && r.attemptNumber === attemptNumber))
+    .map(({ objectPath, userId, ...file }) => file);
+  res.set("Cache-Control", "private, no-store").json({ ...progress, attemptNumber, evidence });
 });
 
 async function loadDay(userId: number, dayNumber: number) {
@@ -53,9 +64,9 @@ router.put("/users/:userId/ojt/days/:dayNumber/checks", async (req, res): Promis
   const userId = intParam(req, "userId");
   assertSelf(req, userId);
   const dayNumber = intParam(req, "dayNumber");
-  const body = parseBody(UpdateOjtDayChecksBody, req.body);
   const user = await getUserOr404(userId);
   if (user.role !== "fo") throw new HttpError(400, "Only Field Officers have an OJT checklist");
+  const body = parseBody(UpdateOjtDayChecksBody, req.body);
   const { day, view, row } = await loadDay(userId, dayNumber);
   if (view.status === "locked") throw new HttpError(400, `Day ${dayNumber} unlocks after Day ${dayNumber - 1} is approved`);
   if (view.status === "submitted") throw new HttpError(400, "This day is waiting for review and cannot be changed");
@@ -83,10 +94,14 @@ router.post("/users/:userId/ojt/days/:dayNumber/submit", async (req, res): Promi
   const ids = dayIds(day);
   const ticked = new Set(row?.checked ?? []);
   if (!row || ids.some((id) => !ticked.has(id))) throw new HttpError(400, "Tick every check before submitting the day");
-  await db
-    .update(ojtDayProgressTable)
-    .set({ status: "submitted", submittedAt: new Date() })
-    .where(eq(ojtDayProgressTable.id, row.id));
+  await db.transaction(async tx => {
+    await assertNoPending(tx, userId, dayNumber);
+    const updated = await tx.update(ojtDayProgressTable)
+      .set({ status: "submitted", submittedAt: new Date() })
+      .where(and(eq(ojtDayProgressTable.id, row.id), eq(ojtDayProgressTable.status, row.status)))
+      .returning({ id: ojtDayProgressTable.id });
+    if (!updated.length) throw new HttpError(409, "Day changed. Refresh the checklist.");
+  });
   await db.insert(ojtEventsTable).values({ userId, dayNumber, action: "submitted", actorName: user.name });
   await logActivity(user.name, "day_submitted", `Submitted Day ${dayNumber} (${day.title}) for review`);
   res.json(await dayView(userId, dayNumber));
@@ -107,10 +122,12 @@ router.post("/users/:userId/ojt/days/:dayNumber/review", async (req, res): Promi
     if (row.redoCount >= MAX_REDOS) {
       throw new HttpError(400, `Day ${dayNumber} has already been sent back ${MAX_REDOS} times. Decide next steps with the FO directly (approve, or put them on hold).`);
     }
-    await db
+    const updated = await db
       .update(ojtDayProgressTable)
       .set({ status: "needs_redo", redoCount: row.redoCount + 1, comment, reviewedAt: now, reviewerName: actor.name })
-      .where(eq(ojtDayProgressTable.id, row.id));
+      .where(and(eq(ojtDayProgressTable.id, row.id), eq(ojtDayProgressTable.status, "submitted")))
+      .returning({ id: ojtDayProgressTable.id });
+    if (!updated.length) throw new HttpError(409, "This day was just reviewed by someone else");
     await logActivity(actor.name, "day_sent_back", `Sent back Day ${dayNumber} for ${user.name}: ${comment}`);
   } else {
     // Scoring approves the day: every sub-check gets 0, 1 or 2.
@@ -153,22 +170,24 @@ async function finishOjt(user: typeof usersTable.$inferSelect, actorName: string
   }
   const avg = Math.round(sc.averagePercent! * 10) / 10;
   const label = sc.result === "retraining" ? "Retraining" : "Fail";
-  const attemptNumber = progress.pastAttempts.length + 1;
+  const attemptNumber = (progress.pastAttempts[0]?.attemptNumber ?? 0) + 1;
   const days = progress.days.map((d) => ({ dayNumber: d.dayNumber, title: d.title, percent: d.percent }));
-  await db.transaction(async (tx) => {
-    await tx.insert(ojtAttemptsTable).values({
+  const notification = await db.transaction(async (tx) => {
+    if ((await lockRun(tx, user.id)).attemptNumber !== attemptNumber) throw new HttpError(409, "OJT already restarted");
+    const [attempt] = await tx.insert(ojtAttemptsTable).values({
       userId: user.id,
       attemptNumber,
       averagePercent: sc.averagePercent!,
       result: sc.result!,
       days,
-    });
+    }).returning();
     await tx.delete(ojtDayProgressTable).where(eq(ojtDayProgressTable.userId, user.id));
     await tx.update(usersTable).set({ ojtCompletedAt: null }).where(eq(usersTable.id, user.id));
     await tx.insert(ojtEventsTable).values({ userId: user.id, dayNumber: 1, action: "restarted", comment: `Average ${avg}% · ${label}. OJT restarts from Day 1.`, actorName });
+    return queueOjtRestart(tx, user, attempt.id, appUrl);
   });
   await logActivity(actorName, "ojt_restarted", `${user.name} averaged ${avg}% (${label}); OJT restarts from Day 1`);
-  notifyOjtRestart({ foName: user.name, foEmail: user.email, icId: user.icId, attemptNumber, averagePercent: sc.averagePercent!, result: sc.result, days, appUrl });
+  if (notification) void notifyOjtRestart(notification).catch(err => logger.error({ err }, "OJT restart notification queued for retry"));
 }
 
 router.get("/users/:userId/ojt/history", async (req, res): Promise<void> => {

@@ -39,8 +39,6 @@ const EXEMPT: Record<string, string> = {
   "artifacts/fo-training/src/**":
     "The FO Training app's own typecheck is not a validation step yet (tracked as its own task: catch type errors in the FO Training app). " +
     "Note its tsconfig.json also excludes src/**/*.test.ts, so those test files will surface here once this entry is removed.",
-  "artifacts/fo-guide-video/**":
-    "The FO how-to video's scaffold typecheck reports browser type errors from its shared base config that do not affect the video; it is checked by its own recording validation script instead.",
 };
 
 const TS_FILE = /\.(ts|tsx|mts|cts)$/;

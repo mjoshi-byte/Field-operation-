@@ -133,6 +133,11 @@ async function serviceToken(sa: ServiceAccount): Promise<string> {
 // **Why:** the user connected testinstawork1@gmail.com through the Replit Gmail/Drive/Sheets integrations
 // (December 2026) after the in-app connect kept picking the blocked company account.
 const connectors = new ReplitConnectors();
+// Rig media must never inherit a service account or an admin's OAuth connection.
+export function integrationDriveFetch(path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+  return connectors.proxy("google-drive", path, { ...init, method: init.method ?? "GET" });
+}
+
 let integrationCache: { email: string | null; until: number } | null = null;
 
 /** Email of the Google account behind the Replit Drive integration, or null when none is attached. Cached 10 minutes. */
@@ -153,6 +158,19 @@ export async function integrationEmail(): Promise<string | null> {
 export async function canSendEmail() {
   if ((await getConnection()) && googleKeys()) return true;
   return !!(await integrationEmail());
+}
+
+// Drive and Gmail integrations can be connected independently. A successful
+// Drive lookup alone is not sufficient to advertise email sign-in.
+export async function loginMailReady(): Promise<boolean> {
+  try {
+    if ((await getConnection()) && googleKeys()) return !!(await accessToken());
+    if (!(await integrationEmail())) return false;
+    const profile = await connectors.proxy("google-mail", "/gmail/v1/users/me/profile", { method: "GET" });
+    return profile.ok;
+  } catch {
+    return false;
+  }
 }
 
 /**

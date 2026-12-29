@@ -7,9 +7,16 @@
  */
 
 export interface QuizQuestionInput {
-  /** @minLength 1 */
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
   question: string;
-  /** @minItems 2 */
+  /**
+     * @minItems 2
+     * @maxItems 16
+     * @items.maxLength 2000
+     */
   options: string[];
   correctIndex: number;
 }

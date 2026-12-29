@@ -1,10 +1,11 @@
+import { publishedForReader } from "../lib/shared-content";
 import { Router, type IRouter, type Request } from "express";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { db, libraryItemsTable, updatesTable, updateReceiptsTable, quizzesTable, quizAttemptsTable, usersTable } from "@workspace/db";
 import { CreateUpdateBody, ListUpdatesQueryParams, OpenUpdateBody, AcknowledgeUpdateBody, SetUpdateVersionsBody } from "@workspace/api-zod";
 import { checkQuestions, listVersions, toUpdateVersions, VERSION_LANGS } from "../lib/versions";
 import { withLibraryDetails } from "../lib/library-items";
-import { assertCanSee, audienceFields, isRecipient, normalizeAudience, resolveRecipients } from "../lib/audience";
+import { assertAnswerKeyAccess, assertCanSee, audienceFields, isRecipient, normalizeAudience, resolveRecipients } from "../lib/audience";
 import { notifyNewItem, appOrigin } from "../lib/notify";
 import { intParam, parseBody, getUserOr404, getStaff, logActivity, HttpError, deadlineFrom, assertSelf, assertSelfOrStaff } from "../lib/http";
 
@@ -54,9 +55,9 @@ async function withStatus(req: Request, updates: UpdateRow[], userId?: number) {
   });
 }
 
-async function getUpdateOr404(id: number) {
+async function getUpdateOr404(id: number, readerRole?: string) {
   const [u] = await db.select().from(updatesTable).where(eq(updatesTable.id, id));
-  if (!u) throw new HttpError(404, "Update not found");
+  if (!u || (readerRole && !publishedForReader(u, readerRole))) throw new HttpError(404, "Update not found");
   return u;
 }
 
@@ -66,7 +67,7 @@ router.get("/updates", async (req, res): Promise<void> => {
   if (query.userId) assertSelfOrStaff(req, query.userId);
   // An FO's list (or staff viewing one FO) shows only the updates sent to that FO.
   const forFo = query.userId ?? (req.me!.role === "fo" ? req.me!.id : undefined);
-  res.json(await withStatus(req, forFo ? updates.filter((u) => isRecipient(u, forFo)) : updates, query.userId));
+  res.json(await withStatus(req, updates.filter((u) => publishedForReader(u, req.me!.role) && (forFo == null || isRecipient(u, forFo))), query.userId));
 });
 
 router.post("/updates", async (req, res): Promise<void> => {
@@ -81,6 +82,7 @@ router.post("/updates", async (req, res): Promise<void> => {
   if (found.length !== wanted.length) throw new HttpError(400, "Some picked Library items no longer exist or are for supervisors only. Pick them again.");
   const attachments = wanted.map((id) => ({ itemId: id, title: found.find((f) => f.id === id)!.title }));
   const audience = normalizeAudience(body.audience);
+  assertAnswerKeyAccess(actor.role, audience);
   const recipientIds = await resolveRecipients(audience);
   const [quiz] = await db
     .insert(quizzesTable)
@@ -91,15 +93,16 @@ router.post("/updates", async (req, res): Promise<void> => {
     .values({ title: body.title.trim(), description: body.description, body: body.body, contentType: body.contentType, contentUrl: body.contentUrl?.trim() || null, quizId: quiz.id, versions: versions.update, attachments, audience, recipientIds, publishedByName: actor.name })
     .returning();
   await logActivity(actor.name, "update_published", `Published update "${u.title}" to ${recipientIds ? `${recipientIds.length} FO${recipientIds.length === 1 ? "" : "s"}` : "all FOs"}`);
-  notifyNewItem({ kind: "update", refId: u.id, title: u.title, appUrl: appOrigin(req), detail: u.description, recipientIds });
+  if (!audience.supervisors) await notifyNewItem({ kind: "update", refId: u.id, title: u.title, appUrl: appOrigin(req), detail: u.description, recipientIds });
   res.status(201).json(shape(req, u, await attachedItems([u], actor.id)));
 });
 
 // Staff: the language versions with quiz answers, for editing.
 router.get("/updates/:updateId/versions", async (req, res): Promise<void> => {
-  await getStaff(req);
+  const actor = await getStaff(req);
   const u = await getUpdateOr404(intParam(req, "updateId"));
   const [quiz] = await db.select().from(quizzesTable).where(eq(quizzesTable.id, u.quizId));
+  assertAnswerKeyAccess(actor.role, u.audience, quiz?.audience ?? u.audience);
   res.json({
     questions: quiz?.questions ?? [],
     versions: VERSION_LANGS.filter((l) => u.versions[l] || quiz?.versions[l]).map((l) => ({
@@ -115,8 +118,9 @@ router.get("/updates/:updateId/versions", async (req, res): Promise<void> => {
 router.put("/updates/:updateId/versions", async (req, res): Promise<void> => {
   const actor = await getStaff(req);
   const u = await getUpdateOr404(intParam(req, "updateId"));
+  const [quiz] = await db.select({ questions: quizzesTable.questions, audience: quizzesTable.audience }).from(quizzesTable).where(eq(quizzesTable.id, u.quizId));
+  assertAnswerKeyAccess(actor.role, u.audience, quiz?.audience ?? u.audience);
   const body = parseBody(SetUpdateVersionsBody, req.body);
-  const [quiz] = await db.select({ questions: quizzesTable.questions }).from(quizzesTable).where(eq(quizzesTable.id, u.quizId));
   const versions = toUpdateVersions(body.versions, quiz?.questions ?? []);
   const [saved] = await db.update(updatesTable).set({ versions: versions.update }).where(eq(updatesTable.id, u.id)).returning();
   await db.update(quizzesTable).set({ versions: versions.quiz }).where(eq(quizzesTable.id, u.quizId));
@@ -156,7 +160,7 @@ router.get("/updates/stats", async (req, res): Promise<void> => {
 });
 
 router.get("/updates/:updateId/recipients", async (req, res): Promise<void> => {
-  await getStaff(req);
+  const actor = await getStaff(req);
   const u = await getUpdateOr404(intParam(req, "updateId"));
   const fos = (await db.select().from(usersTable).where(eq(usersTable.role, "fo"))).filter((f) => isRecipient(u, f.id));
   const receipts = await db.select().from(updateReceiptsTable).where(eq(updateReceiptsTable.updateId, u.id));
@@ -178,14 +182,14 @@ router.get("/updates/:updateId/recipients", async (req, res): Promise<void> => {
 router.get("/users/:userId/updates/:updateId", async (req, res): Promise<void> => {
   const userId = intParam(req, "userId");
   assertSelfOrStaff(req, userId);
-  const u = await getUpdateOr404(intParam(req, "updateId"));
+  const u = await getUpdateOr404(intParam(req, "updateId"), req.me!.role);
   if (!isRecipient(u, userId)) throw new HttpError(404, "Update not found");
   const [r] = await withStatus(req, [u], userId);
   res.json(r);
 });
 
 router.post("/updates/:updateId/open", async (req, res): Promise<void> => {
-  const u = await getUpdateOr404(intParam(req, "updateId"));
+  const u = await getUpdateOr404(intParam(req, "updateId"), req.me!.role);
   const body = parseBody(OpenUpdateBody, req.body);
   assertSelf(req, body.userId);
   assertCanSee(req, u, "Update");
@@ -199,7 +203,7 @@ router.post("/updates/:updateId/open", async (req, res): Promise<void> => {
 });
 
 router.post("/updates/:updateId/acknowledge", async (req, res): Promise<void> => {
-  const u = await getUpdateOr404(intParam(req, "updateId"));
+  const u = await getUpdateOr404(intParam(req, "updateId"), req.me!.role);
   const body = parseBody(AcknowledgeUpdateBody, req.body);
   assertSelf(req, body.userId);
   assertCanSee(req, u, "Update");

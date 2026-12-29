@@ -1,7 +1,11 @@
-import { getConnection, googleFetch } from "./google";
-import { and, eq, inArray, lt } from "drizzle-orm";
-import { db, googleConnectionTable, rigMediaTable, type RigMediaRow } from "@workspace/db";
+import { queueRemoval } from "./upload-quota";
+import { deleteStored, references } from "./stored-files";
+import { photos, videos } from "./media-types";
+import { getConnection, googleFetch, integrationDriveFetch } from "./google";
+import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { db, rigMediaTable, type RigMediaRow } from "@workspace/db";
 import { ObjectStorageService } from "./objectStorage";
+
 import { logger } from "./logger";
 
 /**
@@ -26,52 +30,34 @@ export const RIG_CITIES: Record<string, string> = {
   Hyderabad: "1tkcPWi9vFf6LeVyNCR4sg_q5os5nql9A",
 };
 export const RIG_SHEET_ID = "1tgWwf9iyGBJQWVvxrT154gkfzJRMmrc_8DSvk-HsLoY";
-export const RIG_ROOT_NAME = "Rig Media - Instawork Learn";
-export const RIG_SHEET_NAME = "Rig media Portal city reports";
+// Keep the existing connected account's reporting sheet independent of media storage.
+const INTEGRATION_SHEET_ID = "1FylhQxR2lEV_B2-qXdyLp2XIBNezQyAImUjmB8Ndz1g";
 export type RigTargets = { rootId: string; cities: Record<string, string>; sheetId: string };
-const DEFAULT_TARGETS: RigTargets = { rootId: "1ucZWBANOdn9BbrQLOP2089RnQnw0Pm5t", cities: {}, sheetId: "1tgWwf9iyGBJQWVvxrT154gkfzJRMmrc_8DSvk-HsLoY" };
 
-/**
- * Where rig media goes: the folders/Sheet made in the connected Google account, or the original company ones.
- * **Why:** the company account is blocked ("Account Restricted"), so the user connects a personal Gmail (December 2026),
- * which cannot open the company folders; the app makes its own copy of the layout there.
- */
-let integrationTargets: Promise<RigTargets> | null = null;
+// Config must stay available to FOs even when Drive is down. Never reuse a
+// previous account's personal media folders, including saved rigFolders.
 export async function rigTargets(): Promise<RigTargets> {
   const conn = await getConnection();
-  if (conn) return conn.rigFolders ?? { ...DEFAULT_TARGETS, cities: RIG_CITIES };
-  // No account connected in the app: the Replit Google integration is used, so find/make the folders there once per server start.
-  integrationTargets ??= setupRigFolders().catch((e) => { integrationTargets = null; throw e; });
-  return integrationTargets;
+  const sheetId = conn ? conn.rigFolders?.sheetId ?? RIG_SHEET_ID : INTEGRATION_SHEET_ID;
+  return { rootId: RIG_DRIVE_ROOT, cities: RIG_CITIES, sheetId };
 }
 
-/** Uses the original folders if the connected account can open them; otherwise finds or makes the folder, city folders and Sheet in its Drive. */
-export async function setupRigFolders(): Promise<RigTargets> {
-  const opens = async (svc: "google-drive" | "google-sheet", path: string) => (await googleFetch(svc, path)).ok;
-  let targets: RigTargets | null = null;
-  if (
-    (await opens("google-drive", `/drive/v3/files/${DEFAULT_TARGETS.rootId}?fields=id&supportsAllDrives=true`)) &&
-    (await opens("google-sheet", `/v4/spreadsheets/${DEFAULT_TARGETS.sheetId}?fields=spreadsheetId`))
-  ) {
-    targets = null;
-  } else {
-    const rootId = await findOrCreateFolder(RIG_ROOT_NAME, "root");
-    const cities: Record<string, string> = {};
-    for (const city of Object.keys(RIG_CITIES)) cities[city] = await findOrCreateFolder(city, rootId);
-    const query = `'${q(rootId)}' in parents and name = '${q(RIG_SHEET_NAME)}' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false`;
-    const list = await (await drive(`/drive/v3/files?q=${encodeURIComponent(query)}&fields=files(id)&pageSize=1`)).json() as { files?: { id: string }[] };
-    const sheetId = list.files?.[0]?.id ?? ((await (await drive("/drive/v3/files?fields=id", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: RIG_SHEET_NAME, mimeType: "application/vnd.google-apps.spreadsheet", parents: [rootId] }),
-    })).json()) as { id: string }).id;
-    targets = { rootId, cities, sheetId };
+type DriveFolder = { mimeType?: string; trashed?: boolean; capabilities?: { canAddChildren?: boolean }; parents?: string[] };
+export class InvalidRigFolder extends Error {}
+export async function checkFolder(id: string, parent: string | undefined, client: typeof sharedDrive) {
+  const response = await client(`/drive/v3/files/${encodeURIComponent(id)}?supportsAllDrives=true&fields=mimeType,trashed,parents,capabilities(canAddChildren)`);
+  const folder = response.ok ? await response.json() as DriveFolder : null;
+  if (folder?.mimeType !== "application/vnd.google-apps.folder" || folder.trashed !== false ||
+      folder.capabilities?.canAddChildren !== true || (parent && !folder.parents?.includes(parent))) {
+    logger.warn({ status: response.status, levelName: parent ? "city" : "root" }, "Rig Drive destination unavailable");
+    throw new InvalidRigFolder("Cannot write to the designated rig Drive folder. Check the connected Google account’s Editor access and retry approval.");
   }
-  await db.update(googleConnectionTable).set({ rigFolders: targets }).where(eq(googleConnectionTable.id, 1));
-  return targets ?? { ...DEFAULT_TARGETS, cities: RIG_CITIES };
 }
 
-export const BANGALORE_IC_NAMES = ["Hari", "Hemanth", "Tejas", "Sohan", "Naveen", "Sujay", "Kavin", "Faisal", "Nishanth", "Mohit", "Akshay", "Naman", "Sahil", "Franklin", "Garv"];
+export async function setupRigFolders(): Promise<RigTargets> {
+  await checkFolder(RIG_DRIVE_ROOT, undefined, await rigDriveClient());
+  return rigTargets();
+}
 
 export const MEDIA_TYPES = [
   { key: "pre_check", label: "Pre-check", kind: "video" },
@@ -96,8 +82,9 @@ const NEW_ITEMS: string[] = ["data_collector", "environment"];
 /** Items an IC needs for one rig day. */
 export const itemsForDay = (rigDay: string): MediaKey[] => (rigDay < NEW_ITEMS_START_DAY ? MEDIA_ORDER.filter((k) => !NEW_ITEMS.includes(k)) : MEDIA_ORDER);
 
-export const MAX_VIDEO_BYTES = 1024 * 1024 * 1024;
-export const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
+// Bound individual transfers as well as the shared outstanding-byte quota.
+export const MAX_VIDEO_BYTES = 2 * 1024 ** 3;
+export const MAX_PHOTO_BYTES = 25 * 1024 ** 2;
 const VIDEO_EXT = new Set([".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".3gp"]);
 const PHOTO_EXT = new Set([".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"]);
 
@@ -113,10 +100,10 @@ export function fileProblem(mediaType: string, name: string, contentType: string
   const ext = extOf(name);
   const mime = contentType.toLowerCase();
   if (def.kind === "video") {
-    if (!VIDEO_EXT.has(ext) || (mime && !mime.startsWith("video/") && mime !== "application/octet-stream")) return `${def.label} needs a video (MP4, MOV, M4V, WEBM, AVI, MKV or 3GP).`;
-    if (size > MAX_VIDEO_BYTES) return `${def.label} video is larger than 1 GB.`;
+    if (!VIDEO_EXT.has(ext) || !videos.has(mime)) return `${def.label} needs a video (MP4, MOV, M4V, WEBM, AVI, MKV or 3GP).`;
+    if (size > MAX_VIDEO_BYTES) return `${def.label} video is larger than 2 GB.`;
   } else {
-    if (!PHOTO_EXT.has(ext) || (mime && !mime.startsWith("image/") && mime !== "application/octet-stream")) return `${def.label} needs a photo (JPG, PNG, WEBP or HEIC).`;
+    if (!PHOTO_EXT.has(ext) || !photos.has(mime)) return `${def.label} needs a photo (JPG, PNG, WEBP or HEIC).`;
     if (size > MAX_PHOTO_BYTES) return `${def.label} photo is larger than 25 MB.`;
   }
   return null;
@@ -174,7 +161,7 @@ export const PENALTY_PER_ITEM = 250;
 /** First rig day penalties count for; earlier days used the old date rules. */
 export const PENALTY_START_DAY = "2026-12-18";
 
-/** Item types that count as sent for one IC in one rig day: waiting for review, saving or approved (not rejected). */
+/** Item types that count as sent for one IC in one rig day: waiting for review, saving, approved or expired without review (not rejected). */
 export function sentTypes(rows: Pick<RigMediaRow, "mediaType" | "status">[]): Set<string> {
   return new Set(rows.filter((r) => r.status !== "rejected").map((r) => r.mediaType));
 }
@@ -184,15 +171,29 @@ export function sentTypes(rows: Pick<RigMediaRow, "mediaType" | "status">[]): Se
 const storage = new ObjectStorageService();
 const CHUNK = 8 * 1024 * 1024; // multiple of 256 KB, as Drive's resumable upload requires
 
-async function drive(path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
-  const res = await googleFetch("google-drive", path, init);
-  if (!res.ok) throw new Error(`Google Drive said ${res.status}: ${(await res.text().catch(() => "")).slice(0, 300)}`);
+export class SharedDriveUnavailable extends Error {
+  constructor() { super("Ask an admin to connect Google Drive as mjoshi@ailabs.instawork.com, then retry."); }
+}
+
+// Verify the actual integration identity afresh before each approval or access check.
+export async function rigDriveClient() {
+  const response = await integrationDriveFetch("/drive/v3/about?fields=user(emailAddress)");
+  const info = response.ok ? await response.json() as { user?: { emailAddress?: string } } : null;
+  if (info?.user?.emailAddress?.toLowerCase() !== "mjoshi@ailabs.instawork.com") throw new SharedDriveUnavailable();
+  return sharedDrive;
+}
+
+async function sharedDrive(path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
+  const res = await integrationDriveFetch(path, init);
+  if (res.status === 401) throw new SharedDriveUnavailable();
+  if (res.status === 403 || res.status === 404) throw new InvalidRigFolder("Check the shared Drive account’s Editor access and available storage, then retry.");
+  if (!res.ok) throw new Error(`Google Drive returned ${res.status}. Try again later.`);
   return res;
 }
 
 const q = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
-async function findOrCreateFolder(name: string, parentId: string): Promise<string> {
+async function findOrCreateFolder(drive: typeof sharedDrive, name: string, parentId: string): Promise<string> {
   const query = `'${q(parentId)}' in parents and name = '${q(name)}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
   const list = await (await drive(`/drive/v3/files?q=${encodeURIComponent(query)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=allDrives&pageSize=1`)).json() as { files?: { id: string }[] };
   if (list.files?.[0]) return list.files[0].id;
@@ -204,7 +205,7 @@ async function findOrCreateFolder(name: string, parentId: string): Promise<strin
   return made.id;
 }
 
-async function freeName(parentId: string, label: string, ext: string): Promise<string> {
+async function freeName(drive: typeof sharedDrive, parentId: string, label: string, ext: string): Promise<string> {
   const query = `'${q(parentId)}' in parents and trashed = false`;
   const list = await (await drive(`/drive/v3/files?q=${encodeURIComponent(query)}&fields=files(name)&supportsAllDrives=true&includeItemsFromAllDrives=true&corpora=allDrives&pageSize=1000`)).json() as { files?: { name: string }[] };
   const names = new Set((list.files ?? []).map((f) => f.name));
@@ -220,40 +221,67 @@ function withFolderLock<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+type DriveCopy = { id: string; webViewLink: string };
+
+// The last PUT may have committed even if the worker never recorded its response.
+async function existingCopy(drive: typeof sharedDrive, target: string, id: number, size: number) {
+  const query = `'${q(target)}' in parents and trashed = false and appProperties has { key='rigMediaId' and value='${id}' }`;
+  const params = new URLSearchParams({
+    q: query, fields: "nextPageToken,incompleteSearch,files(id,webViewLink,size)",
+    supportsAllDrives: "true", includeItemsFromAllDrives: "true", corpora: "allDrives",
+  });
+  for (;;) {
+    const list = await (await drive(`/drive/v3/files?${params}`)).json() as {
+      files: (DriveCopy & { size: string })[]; nextPageToken?: string; incompleteSearch?: boolean;
+    };
+    const file = list.files[0];
+    if (file?.id && file.webViewLink && Number(file.size) === size) return file;
+    if (file || list.incompleteSearch) throw new Error("Could not verify the existing Drive copy. Check Drive and retry approval.");
+    if (!list.nextPageToken) return null;
+    params.set("pageToken", list.nextPageToken);
+  }
+}
+
 /** Copies the App Storage file into Drive in 8 MB pieces (resumable upload), so 1 GB videos never sit in memory. */
-async function uploadToDrive(row: RigMediaRow): Promise<{ id: string; webViewLink: string }> {
+async function uploadToDrive(row: RigMediaRow, drive: typeof sharedDrive, renew: () => Promise<void>, signal: AbortSignal): Promise<DriveCopy> {
   if (!row.objectPath) throw new Error("The uploaded file is missing. Ask the FO to upload it again.");
-  const root = (await rigTargets()).cities[row.city];
-  if (!root) throw new Error(`No Drive folder set for ${row.city}`);
+  if (!Object.hasOwn(RIG_CITIES, row.city)) throw new Error("Unknown rig city");
+  const file = await storage.getObjectEntityFile(row.objectPath);
+  const [meta] = await file.getMetadata();
+  if (meta.contentEncoding) throw new Error("Encoded files are not supported. Ask the FO to upload the original photo or video.");
+  const size = Number(meta.size ?? 0);
+  if (!Number.isSafeInteger(size) || size <= 0) throw new Error("The uploaded file is empty");
+
+  const root = RIG_CITIES[row.city];
+  await checkFolder(RIG_DRIVE_ROOT, undefined, drive);
+  await checkFolder(root, RIG_DRIVE_ROOT, drive);
   const label = mediaDef(row.mediaType)?.label ?? row.mediaType;
   // Folders are found or made one approve at a time. **Why:** QA approving several items quickly made
   // duplicate "Mohit" / "IC-0" folders when approvals ran side by side (December 2026).
   const { target, name } = await withFolderLock(async () => {
     // IC name first, then date. **Why:** the user asked for City / IC name / date / IC-### (December 2026). Older uploads without a name go under "No IC name".
-    const nameId = await findOrCreateFolder(row.icName || "No IC name", root);
-    const dateId = await findOrCreateFolder(row.dateFolder, nameId);
-    const icId = await findOrCreateFolder(row.icNumber, dateId);
-    const t = row.shift === "night" ? await findOrCreateFolder("Night Shift", icId) : icId;
-    return { target: t, name: await freeName(t, label, extOf(row.fileName)) };
+    const nameId = await findOrCreateFolder(drive, row.icName || "No IC name", root);
+    const dateId = await findOrCreateFolder(drive, row.dateFolder, nameId);
+    const icId = await findOrCreateFolder(drive, row.icNumber, dateId);
+    const t = row.shift === "night" ? await findOrCreateFolder(drive, "Night Shift", icId) : icId;
+    return { target: t, name: await freeName(drive, t, label, extOf(row.fileName)) };
   });
 
-  const file = await storage.getObjectEntityFile(row.objectPath);
-  const [meta] = await file.getMetadata();
-  const size = Number(meta.size ?? 0);
-  if (!size) throw new Error("The uploaded file is empty");
-
+  const existing = await existingCopy(drive, target, row.id, size);
+  if (existing) return existing;
+  await renew();
   const start = await drive("/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,webViewLink", {
     method: "POST",
     headers: { "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Type": row.contentType || "application/octet-stream", "X-Upload-Content-Length": String(size) },
     body: JSON.stringify({
       name,
       parents: [target],
-      description: `Approved ${row.city} rig media; IC ${row.icNumber}${row.icName ? ` (${row.icName})` : ""}; ${label}; ${row.shift} shift; by ${row.foName}`,
+      description: `Approved ${row.city} rig media; IC ${row.icNumber}${row.icName ? ` (${row.icName})` : ""}; ${label}; ${row.shift} shift; submitted by ${row.foName}; approved by ${row.reviewedByName}`,
       appProperties: { rigMediaId: String(row.id) },
     }),
   });
   const session = start.headers.get("location");
-  if (!session) throw new Error("Google Drive did not start the upload");
+  if (!session || !/^https:\/\/([a-z0-9-]+\.)*googleapis\.com\//i.test(session)) throw new Error("Google Drive did not start the upload");
 
   // The session URL carries its own upload id, so pieces go straight to Google.
   let offset = 0;
@@ -262,20 +290,22 @@ async function uploadToDrive(row: RigMediaRow): Promise<{ id: string; webViewLin
   const send = async (buf: Buffer, last: boolean) => {
     const end = offset + buf.length - 1;
     for (let attempt = 0; ; attempt++) {
-      const res = await fetch(session, { method: "PUT", headers: { "Content-Range": `bytes ${offset}-${end}/${size}` }, body: buf });
+      if (last) await renew();
+      const res = await fetch(session, { method: "PUT", signal, redirect: "manual", headers: { "Content-Range": `bytes ${offset}-${end}/${size}` }, body: buf });
       if (res.status === 308 || res.ok) {
         offset = end + 1;
         return last ? ((await res.json()) as { id: string; webViewLink: string }) : null;
       }
-      if (attempt >= 2 || (res.status < 500 && res.status !== 429)) throw new Error(`Google Drive upload stopped (${res.status}): ${(await res.text().catch(() => "")).slice(0, 200)}`);
+      if (attempt >= 2 || (res.status < 500 && res.status !== 429)) throw new Error(`Google Drive upload stopped (${res.status}). Check folder access and retry approval.`);
       await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
     }
   };
   // Pieces are collected in a list and joined once per 8 MB, so memory stays near 16 MB per file.
-  for await (const chunk of file.createReadStream()) {
+  for await (const chunk of file.createReadStream({ decompress: false })) {
+    if (offset + have + chunk.length > size) throw new Error("Uploaded file exceeds its recorded size");
     parts.push(chunk as Buffer);
     have += (chunk as Buffer).length;
-    while (have >= CHUNK && offset + have < size) {
+    while (have >= CHUNK && offset + CHUNK < size) {
       const all = Buffer.concat(parts, have);
       await send(all.subarray(0, CHUNK), false);
       const rest = all.subarray(CHUNK);
@@ -283,34 +313,52 @@ async function uploadToDrive(row: RigMediaRow): Promise<{ id: string; webViewLin
       have = rest.length;
     }
   }
+  if (offset + have !== size) throw new Error("Uploaded file is shorter than its recorded size");
   const done = await send(Buffer.concat(parts, have), true);
   if (!done?.id) throw new Error("Google Drive did not confirm the file");
   return done;
 }
 
-async function deleteStored(objectPath: string | null) {
-  if (!objectPath) return;
-  try {
-    const f = await storage.getObjectEntityFile(objectPath);
-    await f.delete();
-  } catch (err) {
-    logger.warn({ err, objectPath }, "Could not remove rig media file from App Storage");
-  }
-}
-
 /** Runs after an approve click: copy to Drive, mark approved, drop the stored copy, update the Sheet. */
-export async function saveApproved(id: number): Promise<void> {
-  const [row] = await db.select().from(rigMediaTable).where(eq(rigMediaTable.id, id));
-  if (!row || row.status !== "saving") return;
+export async function saveApproved(row: RigMediaRow): Promise<void> {
+  const { id } = row;
+  if (row.status !== "saving" || !row.reviewedById || !row.reviewedAt) return;
+  const claim = and(eq(rigMediaTable.id, id), eq(rigMediaTable.status, "saving"),
+    eq(rigMediaTable.reviewedById, row.reviewedById), eq(rigMediaTable.reviewedAt, row.reviewedAt));
+  const controller = new AbortController();
+  const renew = async () => {
+    controller.signal.throwIfAborted();
+    const [held] = await db.update(rigMediaTable).set({ savingHeartbeatAt: new Date() })
+      .where(claim).returning({ id: rigMediaTable.id });
+    if (!held) throw new Error("This approval is no longer active.");
+  };
+  // Renew during slow reads and PUTs too, not just between chunks.
+  const heartbeat = setInterval(() => {
+    void renew().catch(err => controller.abort(err));
+  }, 60_000);
   try {
-    const f = await uploadToDrive(row);
-    await db.update(rigMediaTable).set({ status: "approved", driveFileId: f.id, driveLink: f.webViewLink, driveError: null, objectPath: null }).where(eq(rigMediaTable.id, id));
+    const kind = mediaDef(row.mediaType)?.kind;
+    if (!kind) throw new Error("Unknown rig media type");
+    if (row.objectPath) {
+      const refs = await references(row.objectPath);
+      if (refs.items.length || refs.media.some(r => r.id !== id)) throw new Error("This file is shared with another record. Request a fresh upload.");
+    }
+    const f = await uploadToDrive(row, await rigDriveClient(), renew, controller.signal);
+    const saved = await db.transaction(async tx => {
+      const [saved] = await tx.update(rigMediaTable).set({ status: "approved", savingHeartbeatAt: null, driveFileId: f.id, driveLink: f.webViewLink, driveError: null, objectPath: null }).where(claim).returning({ id: rigMediaTable.id });
+      if (saved && row.objectPath?.startsWith("/objects/accepted/rig/"))
+        await queueRemoval(tx, row.objectPath, row.userId ?? 0, row.fileSize);
+      return saved;
+    });
+    if (!saved) return;
     await deleteStored(row.objectPath);
     logger.info({ id, city: row.city, ic: row.icNumber }, "Rig media saved to Google Drive");
   } catch (err) {
     logger.error({ err, id }, "Rig media Drive save failed");
-    await db.update(rigMediaTable).set({ status: "pending", driveError: err instanceof Error ? err.message.slice(0, 400) : "Could not save to Google Drive", reviewedAt: null, reviewedById: null, reviewedByName: null }).where(eq(rigMediaTable.id, id));
+    await db.update(rigMediaTable).set({ status: "pending", savingHeartbeatAt: null, driveError: err instanceof Error ? err.message.slice(0, 400) : "Could not save to Google Drive", reviewedAt: null, reviewedById: null, reviewedByName: null }).where(claim);
     return;
+  } finally {
+    clearInterval(heartbeat);
   }
   await syncSheet(row.city, row.dateFolder).catch((err) => logger.error({ err, city: row.city }, "Rig media Sheet update failed"));
 }
@@ -320,14 +368,13 @@ export async function rejectCleanup(row: RigMediaRow) {
   await syncSheet(row.city, row.dateFolder).catch((err) => logger.error({ err, city: row.city }, "Rig media Sheet update failed"));
 }
 
-/**
- * Uploads stuck in "saving" for over 30 minutes (the copy was cut off) go back to waiting.
- * **Why:** the published app can start a second copy of the server; resetting every "saving" row at startup
- * wiped copies another server was still doing (December 2026). Approve now waits for the copy, so 30 minutes is safe.
- */
+/** Expire only idle claims. Pre-heartbeat rows use the original claim time. */
 export async function resetStuckSaving() {
-  await db.update(rigMediaTable).set({ status: "pending", driveError: "Saving to Google Drive was interrupted. Approve it again." })
-    .where(and(eq(rigMediaTable.status, "saving"), lt(rigMediaTable.reviewedAt, new Date(Date.now() - 30 * 60_000))));
+  const cutoff = new Date(Date.now() - 30 * 60_000);
+  await db.update(rigMediaTable).set({ status: "pending", savingHeartbeatAt: null, reviewedAt: null,
+    reviewedById: null, reviewedByName: null, driveError: "Saving to Google Drive was interrupted. Approve it again." })
+    .where(and(eq(rigMediaTable.status, "saving"), or(lt(rigMediaTable.savingHeartbeatAt, cutoff),
+      and(isNull(rigMediaTable.savingHeartbeatAt), lt(rigMediaTable.reviewedAt, cutoff)))));
 }
 
 async function sheets(path: string, init: { method?: string; body?: string } = {}) {
@@ -336,25 +383,43 @@ async function sheets(path: string, init: { method?: string; body?: string } = {
   return res;
 }
 
+// Queue local bursts before taking pool connections. PostgreSQL, not this
+// queue, protects the read/merge/write across autoscale instances.
 const sheetLocks = new Map<string, Promise<void>>();
 
 /** Rebuilds the city's tab rows for one date (other dates are kept), like the original app. */
 export function syncSheet(city: string, date: string): Promise<void> {
   const key = city;
   const prev = sheetLocks.get(key) ?? Promise.resolve();
-  const run = prev.catch(() => {}).then(() => doSyncSheet(city, date));
+  const run = prev.catch(() => {}).then(async () => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await db.transaction(async tx => {
+          await tx.execute(sql`select pg_advisory_xact_lock(-2, hashtext(${city}))`);
+          await doSyncSheet(city, date, tx);
+        });
+        return;
+      } catch (err) {
+        if (attempt >= 3) throw err;
+        // Release the lock before backing off. A lost response may mean the
+        // write succeeded, so always re-read both sources on the next attempt.
+        logger.warn({ city, date, attempt }, "Retrying rig media Sheet update");
+        await new Promise(resolve => setTimeout(resolve, 250 * 2 ** (attempt - 1)));
+      }
+    }
+  });
   sheetLocks.set(key, run);
   void run.finally(() => { if (sheetLocks.get(key) === run) sheetLocks.delete(key); }).catch(() => {});
   return run;
 }
 
-async function doSyncSheet(city: string, date: string) {
+async function doSyncSheet(city: string, date: string, tx: Pick<typeof db, "select">) {
   const base = `/v4/spreadsheets/${(await rigTargets()).sheetId}`;
   const meta = await (await sheets(`${base}?fields=sheets.properties.title`)).json() as { sheets?: { properties: { title: string } }[] };
   if (!meta.sheets?.some((s) => s.properties.title === city)) {
     await sheets(`${base}:batchUpdate`, { method: "POST", body: JSON.stringify({ requests: [{ addSheet: { properties: { title: city } } }] }) });
   }
-  const rows = await db.select().from(rigMediaTable).where(and(eq(rigMediaTable.city, city), eq(rigMediaTable.dateFolder, date), inArray(rigMediaTable.status, ["pending", "saving", "approved", "rejected"])));
+  const rows = await tx.select().from(rigMediaTable).where(and(eq(rigMediaTable.city, city), eq(rigMediaTable.dateFolder, date), inArray(rigMediaTable.status, ["pending", "saving", "approved", "rejected", "expired"])));
   const byIc = new Map<string, { ic: string; name: string; st: Record<string, string> }>();
   for (const r of rows.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
     const e = byIc.get(r.icNumber) ?? { ic: r.icNumber, name: "", st: {} };
@@ -362,13 +427,13 @@ async function doSyncSheet(city: string, date: string) {
     if (e.st[r.mediaType] !== "approved") e.st[r.mediaType] = r.status;
     byIc.set(r.icNumber, e);
   }
-  const word = (s?: string) => (s === "approved" ? "Approved" : s === "rejected" ? "Rejected" : s ? "Pending" : "");
+  const word = (s?: string) => (s === "approved" ? "Approved" : s === "rejected" ? "Rejected" : s === "expired" ? "Expired" : s ? "Pending" : "");
   // Every city's tab has an IC Name column. **Why:** the user asked for the same IC-name logic in every city.
   const header = ["Date", "IC Number", "IC Name", ...MEDIA_TYPES.map((m) => m.label)];
   const fresh = [...byIc.values()]
     .sort((a, b) => a.ic.localeCompare(b.ic, undefined, { numeric: true }))
     .map((e) => [date, e.ic, e.name].concat(MEDIA_ORDER.map((k) => word(e.st[k]))));
-  const range = encodeURIComponent(`'${city}'!A1:Z5000`);
+  const range = encodeURIComponent(`'${city}'!A:Z`);
   const existing = await (await sheets(`${base}/values/${range}`)).json() as { values?: string[][] };
   // Old tabs (written before IC Name was added) get an empty IC Name cell so their columns line up.
   const oldHeader = (existing.values?.[0] ?? []).map((c) => String(c ?? "").trim());
@@ -378,9 +443,18 @@ async function doSyncSheet(city: string, date: string) {
   // Keep every other row, including rows for this date whose IC this app has no uploads for (e.g. written by the old portal).
   const ours = new Set(byIc.keys());
   const others = (existing.values ?? []).slice(1)
-    .filter((r) => r?.[0] && !(String(r[0]).trim() === date && ours.has(String(r[1] ?? "").trim())))
+    .filter((r) => !(String(r[0]).trim() === date && ours.has(String(r[1] ?? "").trim())))
     .map((r) => (hadName ? r : [r[0], r[1] ?? "", "", ...r.slice(2)]))
     .map((r) => (hadNewItems ? r : [...r.slice(0, 5), "", "", ...r.slice(5)]));
-  await sheets(`${base}/values/${range}:clear`, { method: "POST", body: "{}" });
-  await sheets(`${base}/values/${encodeURIComponent(`'${city}'!A1`)}?valueInputOption=USER_ENTERED`, { method: "PUT", body: JSON.stringify({ values: [header, ...fresh, ...others] }) });
+  // Sheets skips omitted cells. Explicit empty strings remove stale cells
+  // (including obsolete trailing rows) atomically with the replacement.
+  const values = [header, ...fresh, ...others];
+  const prior = existing.values ?? [];
+  for (let i = 0; i < prior.length; i++) {
+    const row = values[i] ??= [];
+    while (row.length < prior[i].length) row.push("");
+  }
+  // Keep ISO dates and legacy text literal rather than parsing them as
+  // locale-dependent dates, numbers or formulas on every retry.
+  await sheets(`${base}/values/${encodeURIComponent(`'${city}'!A1`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values }) });
 }

@@ -27,5 +27,10 @@ export interface UserInput {
      * @nullable
      */
   icId?: number | null;
+  /**
+     * Active OJT trainer (admin only)
+     * @nullable
+     */
+  trainerId?: number | null;
   actorId: number;
 }

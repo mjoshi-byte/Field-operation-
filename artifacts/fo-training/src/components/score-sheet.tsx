@@ -35,7 +35,7 @@ export function scoreTotals(items: OjtItem[], scores: Record<string, number>) {
 }
 
 /** Trainer view of a day's checklist with a 0/1/2 score per sub-item. Read-only when onChange is not given. */
-export function ScoreSheet({ items, checked, scores, onChange }: { items: OjtItem[]; checked: string[]; scores: Record<string, number>; onChange?: (s: Record<string, number>) => void }) {
+export function ScoreSheet({ items, checked, scores, onChange, evidence }: { evidence?: (id: string) => React.ReactNode; items: OjtItem[]; checked: string[]; scores: Record<string, number>; onChange?: (s: Record<string, number>) => void }) {
   const ticked = new Set(checked);
   const set = (id: string, v: number) => onChange?.({ ...scores, [id]: v });
   const copyFirst = (it: OjtItem) => {
@@ -71,10 +71,13 @@ export function ScoreSheet({ items, checked, scores, onChange }: { items: OjtIte
               {it.subchecks.map((s, j) => {
                 const id = it.subcheckIds[j];
                 return (
-                  <li key={id} className="flex min-h-16 items-center gap-3 border-b border-border px-4 py-2 last:border-b-0">
+                  <li key={id} className="border-b border-border last:border-b-0">
+                    <div className="flex min-h-16 items-center gap-3 px-4 py-2">
                     <Tick on={ticked.has(id)} size={24} />
                     <span className="min-w-0 flex-1 text-[16px]">{s}</span>
                     <ScorePick value={scores[id]} onPick={(v) => set(id, v)} disabled={!onChange} testId={`score-${id}`} />
+                    </div>
+                    {evidence?.(id)}
                   </li>
                 );
               })}

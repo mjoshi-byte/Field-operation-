@@ -27,13 +27,21 @@ import type {
 import type {
   ActivityEntry,
   ActorRef,
+  AttendanceCorrection,
+  AttendanceReport,
   BulkUserInput,
   BulkUserResult,
   BulkUserUpdateInput,
   BulkUserUpdateResult,
   Certificate,
+  CheckRigDriveAccess200,
   DayChecksInput,
   DayReviewInput,
+  EmailLogin200,
+  EmailSignIn,
+  GetAttendanceParams,
+  GetMyRigHistory200,
+  GetMyRigHistoryParams,
   GetRigMediaStatusParams,
   GetRigPenaltiesParams,
   GoogleConnection,
@@ -57,21 +65,26 @@ import type {
   OjtDayInput,
   OjtDayProgress,
   OjtEvent,
+  OjtEvidenceInput,
   OjtOverview,
   OjtProgress,
   OkStatus,
   OverdueItem,
   PasswordResetInput,
+  ProductionLeaderboardEntry,
   ProductionOverview,
   Quiz,
   QuizAttempt,
   QuizAttemptInput,
   QuizInput,
+  QuizReportRow,
   QuizResult,
+  QuizStatus,
   QuizSummary,
   QuizVersionsDetail,
   QuizVersionsInput,
   ReviewQueueItem,
+  RigDriveSelection,
   RigMediaConfig,
   RigMediaInput,
   RigMediaItem,
@@ -81,6 +94,7 @@ import type {
   RigMediaUploadUrlRequest,
   RigPenalties,
   StageChange,
+  StartOjtEvidence200,
   SupervisorLeaderboardEntry,
   TempPassword,
   TopicCount,
@@ -144,6 +158,175 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getGetAttendanceUrl = (params: GetAttendanceParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/attendance?${stringifiedParams}` : `/api/attendance`
+}
+
+export const getAttendance = async (params: GetAttendanceParams, options?: Parameters<typeof customFetch>[1]): Promise<AttendanceReport> => {
+
+  return customFetch<AttendanceReport>(getGetAttendanceUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAttendanceQueryKey = (params?: GetAttendanceParams,) => {
+    return [
+    `/api/attendance`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAttendanceQueryOptions = <TData = Awaited<ReturnType<typeof getAttendance>>, TError = ErrorType<unknown>>(params: GetAttendanceParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttendance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAttendanceQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAttendance>>> = ({ signal }) => getAttendance(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAttendance>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAttendanceQueryResult = NonNullable<Awaited<ReturnType<typeof getAttendance>>>
+export type GetAttendanceQueryError = ErrorType<unknown>
+
+
+export function useGetAttendance<TData = Awaited<ReturnType<typeof getAttendance>>, TError = ErrorType<unknown>>(
+ params: GetAttendanceParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttendance>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAttendance>>,
+          TError,
+          Awaited<ReturnType<typeof getAttendance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAttendance<TData = Awaited<ReturnType<typeof getAttendance>>, TError = ErrorType<unknown>>(
+ params: GetAttendanceParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttendance>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAttendance>>,
+          TError,
+          Awaited<ReturnType<typeof getAttendance>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAttendance<TData = Awaited<ReturnType<typeof getAttendance>>, TError = ErrorType<unknown>>(
+ params: GetAttendanceParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttendance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAttendance<TData = Awaited<ReturnType<typeof getAttendance>>, TError = ErrorType<unknown>>(
+ params: GetAttendanceParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttendance>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAttendanceQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCorrectAttendanceUrl = () => {
+
+
+
+
+  return `/api/attendance`
+}
+
+export const correctAttendance = async (attendanceCorrection: AttendanceCorrection, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getCorrectAttendanceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(attendanceCorrection)
+  }
+);}
+
+
+
+
+
+export const getCorrectAttendanceMutationKey = () => ['correctAttendance'] as const;
+
+export const getCorrectAttendanceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctAttendance>>, TError,CorrectAttendanceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof correctAttendance>>, TError,CorrectAttendanceMutationVariables, TContext> => {
+
+const mutationKey = getCorrectAttendanceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof correctAttendance>>, CorrectAttendanceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  correctAttendance(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CorrectAttendanceMutationResult = NonNullable<Awaited<ReturnType<typeof correctAttendance>>>
+    export type CorrectAttendanceMutationBody = BodyType<AttendanceCorrection>
+    export type CorrectAttendanceMutationError = ErrorType<unknown>
+    export type CorrectAttendanceMutationVariables = {data: BodyType<AttendanceCorrection>}
+
+    export const useCorrectAttendance = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof correctAttendance>>, TError,CorrectAttendanceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof correctAttendance>>,
+        TError,
+        CorrectAttendanceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCorrectAttendanceMutationOptions(options), queryClient);
+    }
 
 export const getHealthCheckUrl = () => {
 
@@ -245,6 +428,78 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 
 
 
+
+export const getEmailLoginUrl = () => {
+
+
+
+
+  return `/api/auth/email-login`
+}
+
+/**
+ * @summary Request a one-time email code or submit it to sign in
+ */
+export const emailLogin = async (emailSignIn: EmailSignIn, options?: Parameters<typeof customFetch>[1]): Promise<EmailLogin200> => {
+
+  return customFetch<EmailLogin200>(getEmailLoginUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(emailSignIn)
+  }
+);}
+
+
+
+
+
+export const getEmailLoginMutationKey = () => ['emailLogin'] as const;
+
+export const getEmailLoginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emailLogin>>, TError,EmailLoginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof emailLogin>>, TError,EmailLoginMutationVariables, TContext> => {
+
+const mutationKey = getEmailLoginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof emailLogin>>, EmailLoginMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  emailLogin(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EmailLoginMutationResult = NonNullable<Awaited<ReturnType<typeof emailLogin>>>
+    export type EmailLoginMutationBody = BodyType<EmailSignIn>
+    export type EmailLoginMutationError = ErrorType<void>
+    export type EmailLoginMutationVariables = {data: BodyType<EmailSignIn>}
+
+    /** @summary Request a one-time email code or submit it to sign in */
+export const useEmailLogin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof emailLogin>>, TError,EmailLoginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof emailLogin>>,
+        TError,
+        EmailLoginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEmailLoginMutationOptions(options), queryClient);
+    }
 
 export const getGetMeUrl = () => {
 
@@ -1469,6 +1724,317 @@ export function useGetOjtProgress<TData = Awaited<ReturnType<typeof getOjtProgre
 
 
 
+export const getStartOjtEvidenceUrl = (userId: number,) => {
+
+
+
+
+  return `/api/users/${userId}/ojt/evidence`
+}
+
+export const startOjtEvidence = async (userId: number,
+    ojtEvidenceInput: OjtEvidenceInput, options?: Parameters<typeof customFetch>[1]): Promise<StartOjtEvidence200> => {
+
+  return customFetch<StartOjtEvidence200>(getStartOjtEvidenceUrl(userId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(ojtEvidenceInput)
+  }
+);}
+
+
+
+
+
+export const getStartOjtEvidenceMutationKey = () => ['startOjtEvidence'] as const;
+
+export const getStartOjtEvidenceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startOjtEvidence>>, TError,StartOjtEvidenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startOjtEvidence>>, TError,StartOjtEvidenceMutationVariables, TContext> => {
+
+const mutationKey = getStartOjtEvidenceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startOjtEvidence>>, StartOjtEvidenceMutationVariables> = (props) => {
+          const {userId,data} = props ?? {};
+
+          return  startOjtEvidence(userId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartOjtEvidenceMutationResult = NonNullable<Awaited<ReturnType<typeof startOjtEvidence>>>
+    export type StartOjtEvidenceMutationBody = BodyType<OjtEvidenceInput>
+    export type StartOjtEvidenceMutationError = ErrorType<unknown>
+    export type StartOjtEvidenceMutationVariables = {userId: number;data: BodyType<OjtEvidenceInput>}
+
+    export const useStartOjtEvidence = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startOjtEvidence>>, TError,StartOjtEvidenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof startOjtEvidence>>,
+        TError,
+        StartOjtEvidenceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStartOjtEvidenceMutationOptions(options), queryClient);
+    }
+
+export const getOpenOjtEvidenceUrl = (userId: number,
+    id: string,) => {
+
+
+
+
+  return `/api/users/${userId}/ojt/evidence/${id}`
+}
+
+export const openOjtEvidence = async (userId: number,
+    id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getOpenOjtEvidenceUrl(userId,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getOpenOjtEvidenceQueryKey = (userId: number,
+    id: string,) => {
+    return [
+    `/api/users/${userId}/ojt/evidence/${id}`
+    ] as const;
+    }
+
+
+export const getOpenOjtEvidenceQueryOptions = <TData = Awaited<ReturnType<typeof openOjtEvidence>>, TError = ErrorType<unknown>>(userId: number,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof openOjtEvidence>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getOpenOjtEvidenceQueryKey(userId,id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof openOjtEvidence>>> = ({ signal }) => openOjtEvidence(userId,id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: userId !== null && userId !== undefined && id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof openOjtEvidence>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type OpenOjtEvidenceQueryResult = NonNullable<Awaited<ReturnType<typeof openOjtEvidence>>>
+export type OpenOjtEvidenceQueryError = ErrorType<unknown>
+
+
+export function useOpenOjtEvidence<TData = Awaited<ReturnType<typeof openOjtEvidence>>, TError = ErrorType<unknown>>(
+ userId: number,
+    id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof openOjtEvidence>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof openOjtEvidence>>,
+          TError,
+          Awaited<ReturnType<typeof openOjtEvidence>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useOpenOjtEvidence<TData = Awaited<ReturnType<typeof openOjtEvidence>>, TError = ErrorType<unknown>>(
+ userId: number,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof openOjtEvidence>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof openOjtEvidence>>,
+          TError,
+          Awaited<ReturnType<typeof openOjtEvidence>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useOpenOjtEvidence<TData = Awaited<ReturnType<typeof openOjtEvidence>>, TError = ErrorType<unknown>>(
+ userId: number,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof openOjtEvidence>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useOpenOjtEvidence<TData = Awaited<ReturnType<typeof openOjtEvidence>>, TError = ErrorType<unknown>>(
+ userId: number,
+    id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof openOjtEvidence>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getOpenOjtEvidenceQueryOptions(userId,id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getFinishOjtEvidenceUrl = (userId: number,
+    id: string,) => {
+
+
+
+
+  return `/api/users/${userId}/ojt/evidence/${id}`
+}
+
+export const finishOjtEvidence = async (userId: number,
+    id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getFinishOjtEvidenceUrl(userId,id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getFinishOjtEvidenceMutationKey = () => ['finishOjtEvidence'] as const;
+
+export const getFinishOjtEvidenceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishOjtEvidence>>, TError,FinishOjtEvidenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof finishOjtEvidence>>, TError,FinishOjtEvidenceMutationVariables, TContext> => {
+
+const mutationKey = getFinishOjtEvidenceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof finishOjtEvidence>>, FinishOjtEvidenceMutationVariables> = (props) => {
+          const {userId,id} = props ?? {};
+
+          return  finishOjtEvidence(userId,id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type FinishOjtEvidenceMutationResult = NonNullable<Awaited<ReturnType<typeof finishOjtEvidence>>>
+
+    export type FinishOjtEvidenceMutationError = ErrorType<unknown>
+    export type FinishOjtEvidenceMutationVariables = {userId: number;id: string}
+
+    export const useFinishOjtEvidence = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof finishOjtEvidence>>, TError,FinishOjtEvidenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof finishOjtEvidence>>,
+        TError,
+        FinishOjtEvidenceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getFinishOjtEvidenceMutationOptions(options), queryClient);
+    }
+
+export const getRemoveOjtEvidenceUrl = (userId: number,
+    id: string,) => {
+
+
+
+
+  return `/api/users/${userId}/ojt/evidence/${id}`
+}
+
+export const removeOjtEvidence = async (userId: number,
+    id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getRemoveOjtEvidenceUrl(userId,id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getRemoveOjtEvidenceMutationKey = () => ['removeOjtEvidence'] as const;
+
+export const getRemoveOjtEvidenceMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeOjtEvidence>>, TError,RemoveOjtEvidenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof removeOjtEvidence>>, TError,RemoveOjtEvidenceMutationVariables, TContext> => {
+
+const mutationKey = getRemoveOjtEvidenceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof removeOjtEvidence>>, RemoveOjtEvidenceMutationVariables> = (props) => {
+          const {userId,id} = props ?? {};
+
+          return  removeOjtEvidence(userId,id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RemoveOjtEvidenceMutationResult = NonNullable<Awaited<ReturnType<typeof removeOjtEvidence>>>
+
+    export type RemoveOjtEvidenceMutationError = ErrorType<unknown>
+    export type RemoveOjtEvidenceMutationVariables = {userId: number;id: string}
+
+    export const useRemoveOjtEvidence = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof removeOjtEvidence>>, TError,RemoveOjtEvidenceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof removeOjtEvidence>>,
+        TError,
+        RemoveOjtEvidenceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRemoveOjtEvidenceMutationOptions(options), queryClient);
+    }
+
 export const getUpdateOjtDayChecksUrl = (userId: number,
     dayNumber: number,) => {
 
@@ -2157,6 +2723,107 @@ export function useGetQuiz<TData = Awaited<ReturnType<typeof getQuiz>>, TError =
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetQuizQueryOptions(quizId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetQuizStatusUrl = (quizId: number,) => {
+
+
+
+
+  return `/api/quizzes/${quizId}/status`
+}
+
+/**
+ * @summary Get the signed-in reader's status for one assigned standalone quiz
+ */
+export const getQuizStatus = async (quizId: number, options?: Parameters<typeof customFetch>[1]): Promise<QuizStatus> => {
+
+  return customFetch<QuizStatus>(getGetQuizStatusUrl(quizId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetQuizStatusQueryKey = (quizId: number,) => {
+    return [
+    `/api/quizzes/${quizId}/status`
+    ] as const;
+    }
+
+
+export const getGetQuizStatusQueryOptions = <TData = Awaited<ReturnType<typeof getQuizStatus>>, TError = ErrorType<void>>(quizId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQuizStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetQuizStatusQueryKey(quizId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQuizStatus>>> = ({ signal }) => getQuizStatus(quizId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: quizId !== null && quizId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQuizStatus>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetQuizStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getQuizStatus>>>
+export type GetQuizStatusQueryError = ErrorType<void>
+
+
+/** @summary Get the signed-in reader's status for one assigned standalone quiz */
+export function useGetQuizStatus<TData = Awaited<ReturnType<typeof getQuizStatus>>, TError = ErrorType<void>>(
+ quizId: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQuizStatus>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQuizStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getQuizStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the signed-in reader's status for one assigned standalone quiz */
+export function useGetQuizStatus<TData = Awaited<ReturnType<typeof getQuizStatus>>, TError = ErrorType<void>>(
+ quizId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQuizStatus>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQuizStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getQuizStatus>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the signed-in reader's status for one assigned standalone quiz */
+export function useGetQuizStatus<TData = Awaited<ReturnType<typeof getQuizStatus>>, TError = ErrorType<void>>(
+ quizId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQuizStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Get the signed-in reader's status for one assigned standalone quiz */
+export function useGetQuizStatus<TData = Awaited<ReturnType<typeof getQuizStatus>>, TError = ErrorType<void>>(
+ quizId: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQuizStatus>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetQuizStatusQueryOptions(quizId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -3940,6 +4607,179 @@ export function useGetRigMediaConfig<TData = Awaited<ReturnType<typeof getRigMed
 
 
 
+export const getCheckRigDriveAccessUrl = () => {
+
+
+
+
+  return `/api/rig-media/check-access`
+}
+
+/**
+ * @summary Check reviewer write permissions using only Drive folder metadata
+ */
+export const checkRigDriveAccess = async (rigDriveSelection: RigDriveSelection, options?: Parameters<typeof customFetch>[1]): Promise<CheckRigDriveAccess200> => {
+
+  return customFetch<CheckRigDriveAccess200>(getCheckRigDriveAccessUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(rigDriveSelection)
+  }
+);}
+
+
+
+
+
+export const getCheckRigDriveAccessMutationKey = () => ['checkRigDriveAccess'] as const;
+
+export const getCheckRigDriveAccessMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkRigDriveAccess>>, TError,CheckRigDriveAccessMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkRigDriveAccess>>, TError,CheckRigDriveAccessMutationVariables, TContext> => {
+
+const mutationKey = getCheckRigDriveAccessMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkRigDriveAccess>>, CheckRigDriveAccessMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  checkRigDriveAccess(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckRigDriveAccessMutationResult = NonNullable<Awaited<ReturnType<typeof checkRigDriveAccess>>>
+    export type CheckRigDriveAccessMutationBody = BodyType<RigDriveSelection>
+    export type CheckRigDriveAccessMutationError = ErrorType<void>
+    export type CheckRigDriveAccessMutationVariables = {data: BodyType<RigDriveSelection>}
+
+    /** @summary Check reviewer write permissions using only Drive folder metadata */
+export const useCheckRigDriveAccess = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkRigDriveAccess>>, TError,CheckRigDriveAccessMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof checkRigDriveAccess>>,
+        TError,
+        CheckRigDriveAccessMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckRigDriveAccessMutationOptions(options), queryClient);
+    }
+
+export const getWatchRigUploadsUrl = () => {
+
+
+
+
+  return `/api/rig-media/events`
+}
+
+/**
+ * @summary Invalidate the review queue on new submissions (EventSource)
+ */
+export const watchRigUploads = async ( options?: Parameters<typeof customFetch>[1]): Promise<string> => {
+
+  return customFetch<string>(getWatchRigUploadsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getWatchRigUploadsQueryKey = () => {
+    return [
+    `/api/rig-media/events`
+    ] as const;
+    }
+
+
+export const getWatchRigUploadsQueryOptions = <TData = Awaited<ReturnType<typeof watchRigUploads>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof watchRigUploads>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getWatchRigUploadsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof watchRigUploads>>> = ({ signal }) => watchRigUploads({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof watchRigUploads>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type WatchRigUploadsQueryResult = NonNullable<Awaited<ReturnType<typeof watchRigUploads>>>
+export type WatchRigUploadsQueryError = ErrorType<unknown>
+
+
+/** @summary Invalidate the review queue on new submissions (EventSource) */
+export function useWatchRigUploads<TData = Awaited<ReturnType<typeof watchRigUploads>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof watchRigUploads>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof watchRigUploads>>,
+          TError,
+          Awaited<ReturnType<typeof watchRigUploads>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Invalidate the review queue on new submissions (EventSource) */
+export function useWatchRigUploads<TData = Awaited<ReturnType<typeof watchRigUploads>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof watchRigUploads>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof watchRigUploads>>,
+          TError,
+          Awaited<ReturnType<typeof watchRigUploads>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Invalidate the review queue on new submissions (EventSource) */
+export function useWatchRigUploads<TData = Awaited<ReturnType<typeof watchRigUploads>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof watchRigUploads>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Invalidate the review queue on new submissions (EventSource) */
+export function useWatchRigUploads<TData = Awaited<ReturnType<typeof watchRigUploads>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof watchRigUploads>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getWatchRigUploadsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getRequestRigMediaUploadUrlUrl = () => {
 
 
@@ -4108,6 +4948,114 @@ export function useGetRigMediaStatus<TData = Awaited<ReturnType<typeof getRigMed
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetRigMediaStatusQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetMyRigHistoryUrl = (params?: GetMyRigHistoryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/rig-media/history?${stringifiedParams}` : `/api/rig-media/history`
+}
+
+/**
+ * @summary The signed-in Production FO’s own photos and videos across rig days
+ */
+export const getMyRigHistory = async (params?: GetMyRigHistoryParams, options?: Parameters<typeof customFetch>[1]): Promise<GetMyRigHistory200> => {
+
+  return customFetch<GetMyRigHistory200>(getGetMyRigHistoryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyRigHistoryQueryKey = (params?: GetMyRigHistoryParams,) => {
+    return [
+    `/api/rig-media/history`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetMyRigHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getMyRigHistory>>, TError = ErrorType<unknown>>(params?: GetMyRigHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyRigHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyRigHistoryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyRigHistory>>> = ({ signal }) => getMyRigHistory(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyRigHistory>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetMyRigHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof getMyRigHistory>>>
+export type GetMyRigHistoryQueryError = ErrorType<unknown>
+
+
+/** @summary The signed-in Production FO’s own photos and videos across rig days */
+export function useGetMyRigHistory<TData = Awaited<ReturnType<typeof getMyRigHistory>>, TError = ErrorType<unknown>>(
+ params: undefined |  GetMyRigHistoryParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyRigHistory>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMyRigHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getMyRigHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary The signed-in Production FO’s own photos and videos across rig days */
+export function useGetMyRigHistory<TData = Awaited<ReturnType<typeof getMyRigHistory>>, TError = ErrorType<unknown>>(
+ params?: GetMyRigHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyRigHistory>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMyRigHistory>>,
+          TError,
+          Awaited<ReturnType<typeof getMyRigHistory>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary The signed-in Production FO’s own photos and videos across rig days */
+export function useGetMyRigHistory<TData = Awaited<ReturnType<typeof getMyRigHistory>>, TError = ErrorType<unknown>>(
+ params?: GetMyRigHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyRigHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary The signed-in Production FO’s own photos and videos across rig days */
+export function useGetMyRigHistory<TData = Awaited<ReturnType<typeof getMyRigHistory>>, TError = ErrorType<unknown>>(
+ params?: GetMyRigHistoryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyRigHistory>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetMyRigHistoryQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -5598,6 +6546,309 @@ export function useGetReviewQueue<TData = Awaited<ReturnType<typeof getReviewQue
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetReviewQueueQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetFoOjtLeaderboardUrl = () => {
+
+
+
+
+  return `/api/fo/leaderboard/ojt`
+}
+
+/**
+ * @summary ojt leaderboard for signed-in FOs of this stage only
+ */
+export const getFoOjtLeaderboard = async ( options?: Parameters<typeof customFetch>[1]): Promise<LeaderboardEntry[]> => {
+
+  return customFetch<LeaderboardEntry[]>(getGetFoOjtLeaderboardUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFoOjtLeaderboardQueryKey = () => {
+    return [
+    `/api/fo/leaderboard/ojt`
+    ] as const;
+    }
+
+
+export const getGetFoOjtLeaderboardQueryOptions = <TData = Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFoOjtLeaderboardQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFoOjtLeaderboard>>> = ({ signal }) => getFoOjtLeaderboard({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetFoOjtLeaderboardQueryResult = NonNullable<Awaited<ReturnType<typeof getFoOjtLeaderboard>>>
+export type GetFoOjtLeaderboardQueryError = ErrorType<unknown>
+
+
+/** @summary ojt leaderboard for signed-in FOs of this stage only */
+export function useGetFoOjtLeaderboard<TData = Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFoOjtLeaderboard>>,
+          TError,
+          Awaited<ReturnType<typeof getFoOjtLeaderboard>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary ojt leaderboard for signed-in FOs of this stage only */
+export function useGetFoOjtLeaderboard<TData = Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFoOjtLeaderboard>>,
+          TError,
+          Awaited<ReturnType<typeof getFoOjtLeaderboard>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary ojt leaderboard for signed-in FOs of this stage only */
+export function useGetFoOjtLeaderboard<TData = Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary ojt leaderboard for signed-in FOs of this stage only */
+export function useGetFoOjtLeaderboard<TData = Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFoOjtLeaderboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFoOjtLeaderboardQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetFoProductionLeaderboardUrl = () => {
+
+
+
+
+  return `/api/fo/leaderboard/production`
+}
+
+/**
+ * @summary production leaderboard for signed-in FOs of this stage only
+ */
+export const getFoProductionLeaderboard = async ( options?: Parameters<typeof customFetch>[1]): Promise<ProductionLeaderboardEntry[]> => {
+
+  return customFetch<ProductionLeaderboardEntry[]>(getGetFoProductionLeaderboardUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFoProductionLeaderboardQueryKey = () => {
+    return [
+    `/api/fo/leaderboard/production`
+    ] as const;
+    }
+
+
+export const getGetFoProductionLeaderboardQueryOptions = <TData = Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFoProductionLeaderboardQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFoProductionLeaderboard>>> = ({ signal }) => getFoProductionLeaderboard({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetFoProductionLeaderboardQueryResult = NonNullable<Awaited<ReturnType<typeof getFoProductionLeaderboard>>>
+export type GetFoProductionLeaderboardQueryError = ErrorType<unknown>
+
+
+/** @summary production leaderboard for signed-in FOs of this stage only */
+export function useGetFoProductionLeaderboard<TData = Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFoProductionLeaderboard>>,
+          TError,
+          Awaited<ReturnType<typeof getFoProductionLeaderboard>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary production leaderboard for signed-in FOs of this stage only */
+export function useGetFoProductionLeaderboard<TData = Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFoProductionLeaderboard>>,
+          TError,
+          Awaited<ReturnType<typeof getFoProductionLeaderboard>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary production leaderboard for signed-in FOs of this stage only */
+export function useGetFoProductionLeaderboard<TData = Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary production leaderboard for signed-in FOs of this stage only */
+export function useGetFoProductionLeaderboard<TData = Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFoProductionLeaderboard>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFoProductionLeaderboardQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetQuizReportUrl = () => {
+
+
+
+
+  return `/api/dashboard/quiz-report`
+}
+
+/**
+ * @summary Staff quiz results for assigned participants and past attempts
+ */
+export const getQuizReport = async ( options?: Parameters<typeof customFetch>[1]): Promise<QuizReportRow[]> => {
+
+  return customFetch<QuizReportRow[]>(getGetQuizReportUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetQuizReportQueryKey = () => {
+    return [
+    `/api/dashboard/quiz-report`
+    ] as const;
+    }
+
+
+export const getGetQuizReportQueryOptions = <TData = Awaited<ReturnType<typeof getQuizReport>>, TError = ErrorType<unknown>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQuizReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetQuizReportQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQuizReport>>> = ({ signal }) => getQuizReport({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQuizReport>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetQuizReportQueryResult = NonNullable<Awaited<ReturnType<typeof getQuizReport>>>
+export type GetQuizReportQueryError = ErrorType<unknown>
+
+
+/** @summary Staff quiz results for assigned participants and past attempts */
+export function useGetQuizReport<TData = Awaited<ReturnType<typeof getQuizReport>>, TError = ErrorType<unknown>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQuizReport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQuizReport>>,
+          TError,
+          Awaited<ReturnType<typeof getQuizReport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Staff quiz results for assigned participants and past attempts */
+export function useGetQuizReport<TData = Awaited<ReturnType<typeof getQuizReport>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQuizReport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQuizReport>>,
+          TError,
+          Awaited<ReturnType<typeof getQuizReport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Staff quiz results for assigned participants and past attempts */
+export function useGetQuizReport<TData = Awaited<ReturnType<typeof getQuizReport>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQuizReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary Staff quiz results for assigned participants and past attempts */
+export function useGetQuizReport<TData = Awaited<ReturnType<typeof getQuizReport>>, TError = ErrorType<unknown>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQuizReport>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetQuizReportQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

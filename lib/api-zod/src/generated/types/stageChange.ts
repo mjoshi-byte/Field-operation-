@@ -6,8 +6,13 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Stage } from './stage';
+import type { StageChangeReturnMode } from './stageChangeReturnMode';
 
 export interface StageChange {
+  /** Explicit admin confirmation to waive Production requirements */
+  adminOverride?: boolean;
+  /** Required when returning to OJT */
+  returnMode?: StageChangeReturnMode;
   stage: Stage;
   actorId: number;
 }

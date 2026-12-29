@@ -9,7 +9,7 @@
 export interface UploadUrlRequest {
   /** @minLength 1 */
   name: string;
-  /** @minimum 0 */
+  /** @minimum 1 */
   size: number;
   contentType: string;
 }

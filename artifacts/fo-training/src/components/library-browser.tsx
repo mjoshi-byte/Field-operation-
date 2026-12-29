@@ -1,3 +1,4 @@
+import { ShareLink } from "@/components/share-link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen, CheckCircle2, Loader2, ChevronRight, ExternalLink, File as FileIcon, FileImage, FileText, FileVideo, Folder, FolderOpen, Plus, Presentation, Search, Trash2,
@@ -69,6 +70,8 @@ export function ItemRow({ item, canManage, onRemove, onAcked, initialLang, defau
   const [open, setOpen] = useState(defaultOpen);
   const { user } = useSession();
   const isFo = user?.role === "fo";
+  const canEdit = canManage && (user?.role === "admin" || user?.role === "trainer" ||
+    (user?.role === "supervisor" && !item.supervisorOnly));
   const acked = !!item.acknowledgedAt;
   const qc = useQueryClient();
   const { toast } = useToast();
@@ -158,12 +161,13 @@ export function ItemRow({ item, canManage, onRemove, onAcked, initialLang, defau
           </div>
           <ChevronRight className={cn("h-5 w-5 shrink-0 transition-transform", open && "rotate-90")} />
         </button>
-        {canManage && onRemove && (
+        {canEdit && onRemove && (
           <button onClick={() => onRemove(item)} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-destructive hover:bg-destructive/10" aria-label={`Remove ${item.title}`} data-testid={`button-remove-library-${item.id}`}>
             <Trash2 className="h-5 w-5" />
           </button>
         )}
       </div>
+      {canManage && <div className="px-4"><ShareLink kind="library" id={item.id} /></div>}
       {open && (
         <div className="space-y-3 border-t-2 border-dashed px-4 pb-4 pt-3">
           <ContentLanguageToggle available={available} value={lang} onChange={switchLang} testId={`toggle-library-language-${item.id}`} />
@@ -185,7 +189,8 @@ export function ItemRow({ item, canManage, onRemove, onAcked, initialLang, defau
             </div>
           )}
           {showsPdf && (
-            <PdfScroller key={pdfSource} url={pdfSource} onReachedEnd={() => setPdfDone(true)} onFail={() => setPdfFailed(true)} testId={`pdf-preview-${item.id}`} />
+            <PdfScroller key={pdfSource} url={pdfSource}
+              shareName={canManage && user?.role === "admin" && !inlineMedia ? (isPdf && shown.fileName || shown.title || "Document") : undefined} onReachedEnd={() => setPdfDone(true)} onFail={() => setPdfFailed(true)} testId={`pdf-preview-${item.id}`} />
           )}
           {preparing && (
             <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-foreground/30 bg-muted/60 text-center text-sm" data-testid={`preview-preparing-${item.id}`}>
@@ -213,7 +218,7 @@ export function ItemRow({ item, canManage, onRemove, onAcked, initialLang, defau
             )}
           </div>
           </div>
-          {canManage && <LibraryVersionsManager item={item} />}
+          {canEdit && <LibraryVersionsManager item={item} />}
           {isFo && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-foreground/60 bg-secondary/40 p-3">
               {acked ? (

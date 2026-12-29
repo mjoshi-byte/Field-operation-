@@ -11,8 +11,8 @@ export interface RigMediaInput {
   city: string;
   shift: RigShift;
   icNumber: string;
-  /** @nullable */
-  icName?: string | null;
+  /** @minLength 1 */
+  icName: string;
   mediaType: string;
   objectPath: string;
   /** @minLength 1 */

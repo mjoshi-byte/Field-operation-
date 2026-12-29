@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Link } from "wouter";
 import { ArrowLeft, ArrowRight, Award, Check, RotateCw, X } from "lucide-react";
-import { useSubmitQuizAttempt, type Quiz, type QuizResult } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
+import { getListUserAttemptsQueryKey, listUserAttempts, useSubmitQuizAttempt, type Quiz, type QuizResult } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 import { errMsg } from "@/lib/fmt";
 import { useRefreshAll } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { Btn, Pill } from "./bits";
+import { Btn, ErrorState, Pill } from "./bits";
 import { ContentLanguageToggle, langProps, useContentLanguage } from "./content-language";
 
 const BITS = Array.from({ length: 42 }, (_, i) => i);
@@ -33,7 +34,58 @@ export function Confetti() {
   );
 }
 
-export function QuizRunner({ quiz, userId, onResult, startLanguage }: { quiz: Quiz; userId: number; onResult?: (r: QuizResult) => void; startLanguage?: string }) {
+function useRetakeWait(quiz: Quiz, userId: number, retrying: boolean) {
+  // A fresh failure or a server rejection can supersede previously loaded history.
+  const [revision, setRevision] = useState(0);
+  const enabled = quiz.kind !== "ojt_final" && quiz.allowRetake && (retrying || revision > 0);
+  const history = useQuery({
+    enabled, gcTime: 0, retry: false, staleTime: 0, refetchOnWindowFocus: true,
+    queryKey: [...getListUserAttemptsQueryKey(userId), "retake", quiz.id, revision],
+    queryFn: async ({ signal }) => {
+      const attempts = await listUserAttempts(userId, { signal, cache: "no-store" });
+      const remaining = attempts.reduce((wait, attempt) =>
+        attempt.quizId === quiz.id && !attempt.passed ? Math.max(wait, attempt.retakeWaitMs) : wait, 0);
+      if (!Number.isFinite(remaining)) throw new Error("Unable to check quiz wait time.");
+      // Anchor once per response, independent of phone clock settings and re-renders.
+      return performance.now() + remaining;
+    },
+  });
+  const deadline = enabled ? history.data ?? 0 : 0;
+  const [, tick] = useState(0);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      const left = deadline - performance.now();
+      if (left > 0) timer = setTimeout(() => {
+        tick(n => n + 1);
+        schedule();
+      }, Math.ceil(left % 1000 || 1000));
+    };
+    schedule();
+    return () => clearTimeout(timer);
+  }, [deadline]);
+
+  const seconds = Math.ceil(Math.max(0, deadline - performance.now()) / 1000);
+  let notice: ReactNode = null;
+  if (enabled && history.isError) {
+    notice = <ErrorState error={history.error} onRetry={() => history.refetch()} />;
+  } else if (enabled && history.isPending) {
+    notice = <p>Checking when you can submit again…</p>;
+  } else if (seconds > 0) {
+    notice = <p role="timer" className="rounded-xl bg-secondary p-3 font-bold tabular-nums">
+      You can submit again in {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}.
+    </p>;
+  } else if (enabled) {
+    notice = <p role="status">You can submit again now.</p>;
+  }
+  return {
+    notice,
+    blocked: enabled && (history.isPending || history.isError || seconds > 0),
+    recheck: () => setRevision(n => n + 1),
+  };
+}
+
+export function QuizRunner({ quiz, userId, onResult, startLanguage, retrying = false }: { quiz: Quiz; userId: number; onResult?: (r: QuizResult) => void; startLanguage?: string; retrying?: boolean }) {
   const available = quiz.versions?.map((v) => v.language) ?? [];
   const [activeLang, pickLang] = useContentLanguage(available, startLanguage);
   const questions = (activeLang !== "en" && quiz.versions?.find((v) => v.language === activeLang)?.questions) || quiz.questions;
@@ -41,6 +93,7 @@ export function QuizRunner({ quiz, userId, onResult, startLanguage }: { quiz: Qu
   const [idx, setIdx] = useState(0);
   const [result, setResult] = useState<QuizResult | null>(null);
   const submit = useSubmitQuizAttempt();
+  const wait = useRetakeWait(quiz, userId, retrying);
   const { toast } = useToast();
   const refresh = useRefreshAll();
   const q = questions[idx];
@@ -56,24 +109,30 @@ export function QuizRunner({ quiz, userId, onResult, startLanguage }: { quiz: Qu
   };
 
   const send = () => {
+    if (wait.blocked) return;
     submit.mutate(
       { quizId: quiz.id, data: { userId, answers, language: activeLang } },
       {
         onSuccess: (r) => {
+          if (!r.passed) wait.recheck();
           setResult(r);
           onResult?.(r);
           refresh();
           window.scrollTo({ top: 0, behavior: "smooth" });
         },
-        onError: (e) => toast({ title: "Could not submit", description: errMsg(e), variant: "destructive" }),
+        onError: (e) => {
+          if ((e as { status?: number }).status === 429) wait.recheck();
+          toast({ title: "Could not submit", description: errMsg(e), variant: "destructive" });
+        },
       },
     );
   };
 
-  if (result) return <div {...langProps(activeLang)}><QuizResultView result={result} canRetake={quiz.allowRetake} onRetake={() => { setResult(null); setIdx(0); setAnswers(questions.map(() => -1)); }} /></div>;
+  if (result) return <div {...langProps(activeLang)}><QuizResultView result={result} waitNotice={wait.notice} canRetake={quiz.allowRetake} onRetake={() => { setResult(null); setIdx(0); setAnswers(questions.map(() => -1)); }} /></div>;
 
   return (
     <div className="mx-auto max-w-2xl">
+      {wait.notice && <div className="mb-3">{wait.notice}</div>}
       <ContentLanguageToggle available={available} value={activeLang} onChange={switchLang} className="mb-3" testId="toggle-quiz-language" />
       <div className="mb-4 flex items-center gap-3">
         <div className="flex flex-1 gap-1">
@@ -121,7 +180,7 @@ export function QuizRunner({ quiz, userId, onResult, startLanguage }: { quiz: Qu
           <ArrowLeft className="h-5 w-5" /> Back
         </Btn>
         {last ? (
-          <Btn variant="accent" size="lg" disabled={answered < questions.length || submit.isPending} onClick={send} testId="button-submit-quiz">
+          <Btn variant="accent" size="lg" disabled={wait.blocked || answered < questions.length || submit.isPending} onClick={send} testId="button-submit-quiz">
             {submit.isPending ? "Checking..." : `Submit (${answered}/${questions.length})`}
           </Btn>
         ) : (
@@ -134,7 +193,7 @@ export function QuizRunner({ quiz, userId, onResult, startLanguage }: { quiz: Qu
   );
 }
 
-export function QuizResultView({ result, canRetake, onRetake }: { result: QuizResult; canRetake: boolean; onRetake: () => void }) {
+export function QuizResultView({ result, canRetake, onRetake, waitNotice }: { result: QuizResult; canRetake: boolean; onRetake: () => void; waitNotice?: ReactNode }) {
   const cert = result.certificate;
   return (
     <div className="mx-auto max-w-2xl space-y-5" data-testid="quiz-result">
@@ -199,12 +258,15 @@ export function QuizResultView({ result, canRetake, onRetake }: { result: QuizRe
           ))}
         </div>
       )}
-      {result.wrong.length === 0 && <Pill className="bg-ok text-ok-foreground border-foreground">Every answer correct</Pill>}
+      {result.correctCount === result.total && <Pill className="bg-ok text-ok-foreground border-foreground">Every answer correct</Pill>}
 
       {!result.passed && canRetake && (
-        <Btn size="lg" variant="accent" onClick={onRetake} testId="button-retake" className="w-full">
-          <RotateCw className="h-5 w-5" /> Try again
-        </Btn>
+        <div className="space-y-2">
+          {waitNotice ?? <p>You can submit another attempt five minutes after your last submission.</p>}
+          <Btn size="lg" variant="accent" onClick={onRetake} testId="button-retake" className="w-full">
+            <RotateCw className="h-5 w-5" /> Try again
+          </Btn>
+        </div>
       )}
     </div>
   );

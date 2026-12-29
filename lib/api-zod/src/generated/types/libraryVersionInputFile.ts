@@ -9,6 +9,7 @@
 export type LibraryVersionInputFile = {
   fileName: string;
   filePath: string;
+  /** @minimum 1 */
   fileSize: number;
   mimeType: string;
 };

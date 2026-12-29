@@ -1,10 +1,13 @@
+import { reserveUpload, releaseUpload, sweepReservations } from './upload-quota';
+import { HttpError } from './http';
+import { fileHeaders } from './media-types';
+import { logger } from './logger';
 import { randomUUID } from 'crypto';
 import { Readable } from 'stream';
 import { File, Storage } from '@google-cloud/storage';
 
 import {
   canAccessObject,
-  getObjectAclPolicy,
   ObjectAclPolicy,
   ObjectPermission,
   setObjectAclPolicy,
@@ -90,20 +93,12 @@ export class ObjectStorageService {
 
   async downloadObject(
     file: File,
-    cacheTtlSec: number = 3600,
   ): Promise<Response> {
     const [metadata] = await file.getMetadata();
-    const aclPolicy = await getObjectAclPolicy(file);
-    const isPublic = aclPolicy?.visibility === 'public';
-
-    const nodeStream = file.createReadStream();
+    const nodeStream = file.createReadStream({ decompress: false });
     const webStream = Readable.toWeb(nodeStream) as ReadableStream;
 
-    const headers: Record<string, string> = {
-      'Content-Type':
-        (metadata.contentType as string) || 'application/octet-stream',
-      'Cache-Control': `${isPublic ? 'public' : 'private'}, max-age=${cacheTtlSec}`,
-    };
+    const headers: Record<string, string> = fileHeaders(metadata.contentType, undefined, false);
     if (metadata.size) {
       headers['Content-Length'] = String(metadata.size);
     }
@@ -111,26 +106,107 @@ export class ObjectStorageService {
     return new Response(webStream, { headers });
   }
 
-  async getObjectEntityUploadURL(): Promise<string> {
-    const privateObjectDir = this.getPrivateObjectDir();
-    if (!privateObjectDir) {
-      throw new Error(
-        "PRIVATE_OBJECT_DIR not set. Create a bucket in 'Object Storage' " +
-          'tool and set PRIVATE_OBJECT_DIR env var.',
-      );
-    }
-
-    const objectId = randomUUID();
-    const fullPath = `${privateObjectDir}/uploads/${objectId}`;
-
-    const { bucketName, objectName } = parseObjectPath(fullPath);
-
-    return signObjectURL({
-      bucketName,
-      objectName,
-      method: 'PUT',
-      ttlSec: 900,
+  async startTransfer(purpose: 'rig' | 'library' | 'ojt', userId: number, contentType: string, size: number, origin?: string) {
+    if (!Number.isSafeInteger(size) || size < 1) throw new HttpError(400, 'Choose a non-empty file.');
+    const id = `incoming/${purpose}/${userId}/${randomUUID()}`;
+    const file = this.privateFile(id);
+    const objectPath = `/objects/${id}`;
+    await reserveUpload(objectPath, userId, size);
+    const [uploadURL] = await file.createResumableUpload({
+      origin, metadata: { contentType, contentLength: size, metadata: { expectedSize: String(size), expectedType: contentType } },
+      preconditionOpts: { ifGenerationMatch: 0 },
+    }).catch(async err => {
+      await releaseUpload(objectPath);
+      throw err;
     });
+    return { uploadURL, objectPath, resumable: true };
+  }
+
+  async sweepIncoming() {
+    return sweepReservations(async path => {
+      if (/^\/objects\/accepted\/(ojt|rig)\/[a-f0-9-]{36}$/.test(path)) {
+        const { isReferenced } = await import('./stored-files');
+        if (await isReferenced(path)) return;
+      } else if (!/^\/objects\/incoming\/(rig|library|ojt)\/\d+\/[a-f0-9-]{36}$/.test(path)) throw new Error('Invalid reservation');
+      await this.privateFile(path.slice('/objects/'.length)).delete();
+    });
+  }
+
+  // Also collect legacy uploads and sessions finalized after their reservation
+  // expired. Stream the listing, never list or delete accepted/ or uploads/.
+  async sweepUntracked() {
+    const { bucketName, objectName: prefix } = parseObjectPath(`${this.getPrivateObjectDir().replace(/\/$/, '')}/incoming/`);
+    const bucket = objectStorageClient.bucket(bucketName);
+    const cutoff = Date.now() - 24 * 3600_000;
+    for await (const file of bucket.getFilesStream({ prefix })) {
+      if (!file.name.startsWith(prefix) || !/^(rig|library|ojt)\/\d+\/[a-f0-9-]{36}$/.test(file.name.slice(prefix.length))) continue;
+      const { timeCreated, generation } = file.metadata;
+      if (generation && Date.parse(timeCreated) < cutoff) {
+        try {
+          await file.delete({ ifGenerationMatch: generation });
+          await releaseUpload(`/objects/incoming/${file.name.slice(prefix.length)}`);
+        } catch {
+          logger.warn('Could not remove expired incoming file');
+        }
+      }
+    }
+  }
+
+  private privateFile(id: string) {
+    const { bucketName, objectName } = parseObjectPath(`${this.getPrivateObjectDir().replace(/\/$/, '')}/${id}`);
+    return objectStorageClient.bucket(bucketName).file(objectName);
+  }
+
+  /** Only the server writes final names. Concurrent registrations may copy, but
+   * only the request that consumes this exact generation may publish its copy. */
+  async consumeUpload(path: string, purpose: 'rig' | 'library' | 'ojt', userId: number, type: string, maxBytes: number, declaredSize?: number) {
+    const prefix = `/objects/incoming/${purpose}/${userId}/`;
+    if (!path.startsWith(prefix) || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(path.slice(prefix.length))) {
+      throw new HttpError(400, 'Select and upload the file again.');
+    }
+    const source = this.privateFile(path.slice('/objects/'.length));
+    try {
+      const [meta] = await source.getMetadata();
+      const size = Number(meta.size);
+      if (meta.contentEncoding || !meta.generation || !Number.isSafeInteger(size) || size <= 0 || size > maxBytes ||
+          (declaredSize !== undefined && declaredSize !== size) || meta.metadata?.expectedSize !== String(size) ||
+          meta.contentType !== type || meta.metadata?.expectedType !== type) {
+        if (meta.generation) {
+          try {
+            await source.delete({ ifGenerationMatch: meta.generation });
+            await releaseUpload(path);
+          } catch {
+            logger.warn('Rejected upload cleanup deferred to sweep');
+          }
+        }
+        if (meta.contentEncoding) throw new HttpError(400, purpose === 'rig'
+          ? 'Encoded files are not supported. Upload the original photo or video.'
+          : 'Encoded files are not supported. Upload the original file.');
+        throw new HttpError(400, 'The stored file type or size does not match the upload.');
+      }
+      const id = `accepted/${purpose}/${randomUUID()}`;
+      const target = this.privateFile(id);
+      // Bound concurrent copies separately so a full incoming quota can
+      // still be finalized. A crash leaves a sweepable reservation.
+      if (purpose !== 'library') await reserveUpload(`/objects/${id}`, userId, size);
+      await source.copy(target, { preconditionOpts: { ifGenerationMatch: 0 } });
+      try {
+        await source.delete({ ifGenerationMatch: meta.generation });
+      } catch (err) {
+        await target.delete().then(async () => {
+          if (purpose !== 'library') await releaseUpload(`/objects/${id}`);
+        }).catch(() => logger.warn('Could not remove unused upload copy'));
+        throw err;
+      }
+      await releaseUpload(path);
+      return { objectPath: `/objects/${id}`, size };
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      if ([404, 412].includes(Number((err as { code?: number }).code))) {
+        throw new HttpError(410, 'Upload missing or already used. Select and upload the file again.');
+      }
+      throw new HttpError(503, 'Could not verify the upload. Try again.');
+    }
   }
 
   async getObjectEntityFile(objectPath: string): Promise<File> {
@@ -239,43 +315,4 @@ function parseObjectPath(path: string): {
     bucketName,
     objectName,
   };
-}
-
-async function signObjectURL({
-  bucketName,
-  objectName,
-  method,
-  ttlSec,
-}: {
-  bucketName: string;
-  objectName: string;
-  method: 'GET' | 'PUT' | 'DELETE' | 'HEAD';
-  ttlSec: number;
-}): Promise<string> {
-  const request = {
-    bucket_name: bucketName,
-    object_name: objectName,
-    method,
-    expires_at: new Date(Date.now() + ttlSec * 1000).toISOString(),
-  };
-  const response = await fetch(
-    `${REPLIT_SIDECAR_ENDPOINT}/object-storage/signed-object-url`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(request),
-      signal: AbortSignal.timeout(30_000),
-    },
-  );
-  if (!response.ok) {
-    throw new Error(
-      `Failed to sign object URL, errorcode: ${response.status}, ` +
-        `make sure you're running on Replit`,
-    );
-  }
-
-  const { signed_url: signedURL } = (await response.json()) as { signed_url: string };
-  return signedURL;
 }

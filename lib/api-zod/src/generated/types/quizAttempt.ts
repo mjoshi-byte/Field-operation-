@@ -8,6 +8,11 @@
 import type { QuizKind } from './quizKind';
 
 export interface QuizAttempt {
+  /**
+     * Milliseconds remaining in this attempt's cooldown at server response time.
+     * @minimum 0
+     */
+  retakeWaitMs: number;
   id: number;
   quizId: number;
   quizTitle: string;

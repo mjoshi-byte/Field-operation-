@@ -7,6 +7,6 @@
  */
 
 /**
- * IC names to suggest per city (Bangalore = fixed list; other cities = names used before)
+ * Active supervisor names for FO uploads; staff filters also include historical names
  */
 export type RigMediaConfigIcNames = {[key: string]: string[]};

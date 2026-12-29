@@ -2,9 +2,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import {
   Award, BookOpen, Camera, ClipboardCheck, FileQuestion, GraduationCap, History, Home, Inbox, LayoutDashboard, Library, ListChecks, LogOut, Megaphone, Route, ShieldCheck, UserCog, Users,
-  IndianRupee,
+  IndianRupee, FileDown, CalendarCheck,
 } from "lucide-react";
-import { useHealthCheck } from "@workspace/api-client-react";
+import { getHealthCheckQueryKey, useHealthCheck } from "@workspace/api-client-react";
 import { useSession } from "@/lib/session";
 import { ROLE } from "@/lib/fmt";
 import { cn } from "@/lib/utils";
@@ -110,6 +110,8 @@ const STAFF_NAV = [
   { href: "/staff", label: "Overview", icon: LayoutDashboard },
   { href: "/staff/reviews", label: "Reviews", icon: ClipboardCheck },
   { href: "/staff/fos", label: "Field Officers", icon: Users },
+  { href: "/staff/attendance", label: "Attendance", icon: CalendarCheck },
+  { href: "/staff/reports", label: "Reports & Downloads", icon: FileDown },
   { href: "/staff/updates", label: "Updates", icon: Megaphone },
   { href: "/staff/quizzes", label: "Quizzes", icon: GraduationCap },
   { href: "/staff/library", label: "Library", icon: Library },
@@ -130,12 +132,14 @@ export function StaffShell({ children }: { children: ReactNode }) {
     return !("adminOnly" in n) || user?.role === "admin" || user?.role === "viewer";
   });
   const [loc] = useLocation();
-  const health = useHealthCheck();
+  // QA has no access to the staff health endpoint.
+  const showHealth = !!user && user.role !== "qa";
+  const health = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), enabled: showHealth } });
   return (
     <div className="min-h-[100dvh] md:flex">
       <aside className="sticky top-0 hidden h-[100dvh] w-64 shrink-0 flex-col bg-sidebar p-4 text-sidebar-foreground md:flex">
         <Mark light />
-        <nav className="mt-8 flex-1 space-y-1">
+        <nav className="mt-8 min-h-0 flex-1 space-y-1 overflow-y-auto">
           {nav.map((n) => {
             const on = active(loc, n.href, "/staff");
             return (
@@ -156,15 +160,15 @@ export function StaffShell({ children }: { children: ReactNode }) {
               </div>
             </div>
             <div className="flex flex-wrap gap-2"><LanguageSelect light /><SwitchBtn light /></div>
-            <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-sidebar-foreground/60" data-testid="status-api">
+            {showHealth && <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-sidebar-foreground/60" data-testid="status-api">
               <span className={cn("h-2 w-2 rounded-full", health.data?.status ? "bg-[hsl(var(--ok))]" : health.isError ? "bg-destructive" : "bg-accent")} />
               {health.data?.status ? "Connected" : health.isError ? "Offline" : "Connecting"}
-            </div>
+            </div>}
           </div>
         )}
       </aside>
       <div className="sticky top-0 z-30 bg-sidebar text-sidebar-foreground md:hidden">
-        <div className="flex items-center justify-between gap-2 px-4 py-3"><Mark light /><div className="flex items-center gap-2"><LanguageSelect light /><SwitchBtn light /></div></div>
+        <div className="flex items-center justify-between gap-2 px-4 py-3"><Mark light compact /><div className="flex items-center gap-2"><LanguageSelect light /><SwitchBtn light /></div></div>
         <nav className="flex gap-1 overflow-x-auto px-3 pb-3">
           {nav.map((n) => (
             <Link key={n.href} href={n.href} className={cn("flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-bold", active(loc, n.href, "/staff") ? "bg-sidebar-primary text-sidebar-primary-foreground" : "bg-sidebar-accent")}>

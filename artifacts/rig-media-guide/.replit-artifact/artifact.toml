@@ -1,0 +1,29 @@
+kind = "video"
+videoAspectRatio = "16:9"
+previewPath = "/rig-media-guide/"
+title = "How to Use Rig Media"
+description = "A walkthrough of Rig Media for Production Field Officers in Instawork Learn."
+version = "1.0.0"
+id = "artifacts/rig-media-guide"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/rig-media-guide/" ]
+localPort = 23221
+
+[services.development]
+run = "pnpm --filter @workspace/rig-media-guide run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/rig-media-guide", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/rig-media-guide/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "23221"
+BASE_PATH = "/rig-media-guide/"

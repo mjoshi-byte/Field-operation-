@@ -12,8 +12,14 @@ import type { Stage } from './stage';
  */
 export interface Audience {
   all: boolean;
+  /** @maxItems 2000 */
   userIds: number[];
+  /** @maxItems 2000 */
   icIds: number[];
+  /**
+     * @maxItems 2000
+     * @items.maxLength 128
+     */
   cities: string[];
   /** When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored. */
   stage?: Stage | null;

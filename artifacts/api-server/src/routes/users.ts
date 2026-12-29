@@ -1,17 +1,17 @@
 import { Router, type IRouter } from "express";
 import { asc, eq, sql, and, ne, inArray } from "drizzle-orm";
-import { db, usersTable, userPasswordsTable } from "@workspace/db";
-import { CreateUserBody, CreateUsersBulkBody, UpdateUsersBulkBody, UpdateUserBody, SetUserStageBody, HoldUserBody, ReleaseUserBody, ResetUserPasswordBody } from "@workspace/api-zod";
+import { db, usersTable, userPasswordsTable, activityTable, ojtAttemptsTable, ojtDayProgressTable, ojtEventsTable, quizAttemptsTable } from "@workspace/db";
+import { CreateUserBody, CreateUsersBulkBody, UpdateUsersBulkBody, UpdateUserBody, SetUserStageBody, SetUserStageResponse, HoldUserBody, ReleaseUserBody, ResetUserPasswordBody } from "@workspace/api-zod";
 import { endSessions, generatePassword, setPassword, tryEmailTempPassword } from "../lib/passwords";
 import { appOrigin } from "../lib/notify";
 import { logger } from "../lib/logger";
 import { assignFoCodes } from "../lib/fo-codes";
 import { normalizeCity } from "../lib/city";
-import { getProgress } from "../lib/ojt";
+import { buildDays, getChecklist, getFinalQuiz, currentFinalAttempt, quizUnlocked, scorecardOf, getProgress } from "../lib/ojt";
 import { intParam, parseBody, getUserOr404, getStaff, logActivity, HttpError, assertSelfOrStaff } from "../lib/http";
 
-async function assertEmailFree(email: string, exceptId?: number) {
-  const [taken] = await db
+async function assertEmailFree(email: string, exceptId?: number, conn: Tx | typeof db = db) {
+  const [taken] = await conn
     .select({ id: usersTable.id, name: usersTable.name })
     .from(usersTable)
     .where(exceptId ? and(sql`lower(${usersTable.email}) = ${email}`, ne(usersTable.id, exceptId)) : sql`lower(${usersTable.email}) = ${email}`);
@@ -20,15 +20,33 @@ async function assertEmailFree(email: string, exceptId?: number) {
 
 const IC_ROLES = ["supervisor", "trainer"];
 /** An FO's IC must be a supervisor or trainer. */
-async function checkIc(icId: number | null | undefined) {
+async function checkIc(icId: number | null | undefined, conn: Tx | typeof db = db) {
   if (icId == null) return null;
-  const [ic] = await db.select().from(usersTable).where(eq(usersTable.id, icId));
+  const [ic] = await conn.select().from(usersTable).where(eq(usersTable.id, icId));
   if (!ic || !IC_ROLES.includes(ic.role)) throw new HttpError(400, "The IC must be a supervisor or trainer");
   return ic.id;
 }
 
-async function adminCount() {
-  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(usersTable).where(eq(usersTable.role, "admin"));
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+async function checkTrainer(tx: Tx, id: number | null | undefined, role: string, stage: string | null) {
+  if (id === undefined) return;
+  if (role !== "fo" || stage !== "ojt") throw new HttpError(400, "Only OJT Field Officers can have a trainer");
+  if (id === null) return;
+  if (id < 1 || id > 2147483647) throw new HttpError(400, "Invalid trainer ID");
+  const [trainer] = await tx.select().from(usersTable).where(eq(usersTable.id, id)).for("share");
+  if (trainer?.role !== "trainer" || trainer.status !== "active") throw new HttpError(400, "Choose an active trainer");
+  return trainer;
+}
+
+// Serialize changes to admin membership before locking any individual target.
+// The subsequent READ COMMITTED queries then see the previous writer's commit.
+async function lockAdminMembership(tx: Tx) {
+  await tx.execute(sql`select pg_advisory_xact_lock(740212)`);
+}
+
+async function adminCount(conn: Tx) {
+  const [{ n }] = await conn.select({ n: sql<number>`count(*)::int` }).from(usersTable).where(eq(usersTable.role, "admin"));
   return n;
 }
 
@@ -43,33 +61,45 @@ router.get("/users", async (req, res): Promise<void> => {
 
 router.post("/users", async (req, res): Promise<void> => {
   const body = parseBody(CreateUserBody, req.body);
-  const actor = await getStaff(req, ["admin"]);
   const isFo = body.role === "fo";
+  const actor = await getStaff(req, isFo && body.trainerId === undefined ? ["admin", "trainer"] : ["admin"]);
   const email = body.email.trim().toLowerCase();
   await assertEmailFree(email);
   const icId = isFo ? await checkIc(body.icId) : null;
-  const [added] = await db
-    .insert(usersTable)
-    .values({
-      name: body.name.trim(),
-      email,
-      mobile: body.mobile?.trim() || null,
-      city: normalizeCity(body.city),
-      language: body.language,
-      role: body.role,
-      stage: isFo ? (body.stage ?? "ojt") : null,
-      shadowingFoName: isFo ? body.shadowingFoName?.trim() || null : null,
-      icId,
-      productionMovedAt: isFo && body.stage === "production" ? new Date() : null,
-      productionMovedByName: isFo && body.stage === "production" ? actor.name : null,
-    })
-    .returning();
+  const stage = isFo ? (body.stage ?? "ojt") : null;
+  const added = await db.transaction(async tx => {
+    const trainer = await checkTrainer(tx, body.trainerId, body.role, stage);
+    const [added] = await tx
+      .insert(usersTable)
+      .values({
+        name: body.name.trim(),
+        email,
+        mobile: body.mobile?.trim() || null,
+        city: normalizeCity(body.city),
+        language: body.language,
+        role: body.role,
+        stage,
+        trainerId: body.trainerId,
+        shadowingFoName: isFo ? body.shadowingFoName?.trim() || null : null,
+        icId,
+        productionMovedAt: isFo && body.stage === "production" ? new Date() : null,
+        productionMovedByName: isFo && body.stage === "production" ? actor.name : null,
+      })
+      .returning();
+    if (trainer) await tx.insert(activityTable).values({ actorName: actor.name, action: "user_updated",
+      summary: `Assigned ${trainer.name} as OJT trainer for ${added.name}` });
+    return added;
+  });
   if (isFo) await assignFoCodes();
   const [u] = isFo ? await db.select().from(usersTable).where(eq(usersTable.id, added.id)) : [added];
   await logActivity(actor.name, "user_added", `Added ${u.name} (${u.role === "fo" ? `FO, ${u.stage === "production" ? "Production" : "OJT"}` : u.role}) in ${u.city}`);
   // Every new person gets a temporary password, shown to the admin once; they choose their own at first sign-in.
   const tempPassword = generatePassword();
   await setPassword(u.id, tempPassword, true);
+  if (actor.role === "trainer") {
+    res.status(201).json({ ...u, mustChangePassword: true, hasPassword: true, passwordEmailed: false });
+    return;
+  }
   const mail = body.sendPasswordEmail ? await tryEmailTempPassword(u, tempPassword, appOrigin(req), false) : { emailed: false, emailError: null };
   res.status(201).json({ ...u, mustChangePassword: true, hasPassword: true, tempPassword, passwordEmailed: mail.emailed, passwordEmailError: mail.emailError });
 });
@@ -204,9 +234,9 @@ router.post("/users/bulk-update", async (req, res): Promise<void> => {
         if (!prog.ojtComplete) { fail(`${user.name} has ${prog.approvedCount} of 5 OJT days approved. All five must be scored with an average of 90% or more, then the final quiz passed, before Production.`); continue; }
         if (!prog.finalQuizUnlocked) { fail(`${user.name}'s OJT average is below 90%.`); continue; }
         if (!prog.finalQuizPassed) { fail(`${user.name} has passed the five OJT days but has not passed the final quiz yet.`); continue; }
-        Object.assign(patch, { stage: "production", productionMovedAt: new Date(), productionMovedByName: actor.name });
+        Object.assign(patch, { stage: "production", trainerId: null, productionMovedAt: new Date(), productionMovedByName: actor.name });
         toProduction++;
-      } else patch.stage = "ojt";
+      } else { fail("Open the FO profile to choose resume or restart before returning to OJT."); continue; }
     }
     if (!Object.keys(patch).length) { fail("Nothing to change"); continue; }
     const [u] = await db.update(usersTable).set(patch).where(eq(usersTable.id, user.id)).returning();
@@ -233,41 +263,63 @@ router.patch("/users/:userId", async (req, res): Promise<void> => {
   const userId = intParam(req, "userId");
   const body = parseBody(UpdateUserBody, req.body);
   const actor = await getStaff(req, ["admin"]);
-  const user = await getUserOr404(userId);
-  const patch: Partial<typeof usersTable.$inferInsert> = {};
-  if (body.name !== undefined) patch.name = body.name.trim();
-  if (body.city !== undefined) patch.city = normalizeCity(body.city);
-  if (body.mobile !== undefined) patch.mobile = body.mobile.trim() || null;
-  if (body.language !== undefined) patch.language = body.language;
-  if (body.shadowingFoName !== undefined) patch.shadowingFoName = body.shadowingFoName.trim() || null;
-  if (body.icId !== undefined) patch.icId = await checkIc(body.icId);
-  if (body.email !== undefined) {
-    const email = body.email.trim().toLowerCase();
-    await assertEmailFree(email, userId);
-    patch.email = email;
-  }
-  if (body.role !== undefined && body.role !== user.role) {
-    if (user.role === "admin" && (await adminCount()) <= 1) throw new HttpError(400, "There must always be at least one admin");
-    patch.role = body.role;
-    if (body.role === "fo") patch.stage = user.stage ?? "ojt";
-    else Object.assign(patch, { stage: null, status: "active", holdReason: null, heldByName: null, heldAt: null, icId: null });
-    // Someone who is no longer a supervisor or trainer can't stay an IC.
-    if (!IC_ROLES.includes(body.role)) await db.update(usersTable).set({ icId: null }).where(eq(usersTable.icId, user.id));
-  }
-  let [u] = await db.update(usersTable).set(patch).where(eq(usersTable.id, userId)).returning();
+  const saved = await db.transaction(async tx => {
+    if (body.role !== undefined) await lockAdminMembership(tx);
+    const [user] = await tx.select().from(usersTable).where(eq(usersTable.id, userId)).for("update");
+    if (!user) throw new HttpError(404, "Person not found");
+    const patch: Partial<typeof usersTable.$inferInsert> = {};
+    if (body.name !== undefined) patch.name = body.name.trim();
+    if (body.city !== undefined) patch.city = normalizeCity(body.city);
+    if (body.mobile !== undefined) patch.mobile = body.mobile.trim() || null;
+    if (body.language !== undefined) patch.language = body.language;
+    if (body.shadowingFoName !== undefined) patch.shadowingFoName = body.shadowingFoName.trim() || null;
+    if (body.icId !== undefined) patch.icId = await checkIc(body.icId, tx);
+    if (body.email !== undefined) {
+      const email = body.email.trim().toLowerCase();
+      await assertEmailFree(email, userId, tx);
+      patch.email = email;
+    }
+    if (body.role !== undefined && body.role !== user.role) {
+      if (user.role === "admin" && (await adminCount(tx)) <= 1) throw new HttpError(400, "There must always be at least one admin");
+      patch.role = body.role;
+      if (body.role === "fo") patch.stage = user.stage ?? "ojt";
+      else Object.assign(patch, { stage: null, status: "active", holdReason: null, heldByName: null, heldAt: null, icId: null, trainerId: null });
+      if (!IC_ROLES.includes(body.role)) await tx.update(usersTable).set({ icId: null }).where(eq(usersTable.icId, user.id));
+      if (user.role === "trainer") await tx.update(usersTable).set({ trainerId: null }).where(eq(usersTable.trainerId, user.id));
+    }
+    if (body.trainerId === userId) throw new HttpError(400, "Choose another person as trainer");
+    const trainer = await checkTrainer(tx, body.trainerId, patch.role ?? user.role, patch.stage === undefined ? user.stage : patch.stage);
+    if (body.trainerId !== undefined) patch.trainerId = body.trainerId;
+    if (!Object.keys(patch).length) throw new HttpError(400, "Nothing to change");
+    const [u] = await tx.update(usersTable).set(patch).where(eq(usersTable.id, userId)).returning();
+    let summary = patch.role ? `Changed ${u.name}'s role to ${u.role === "fo" ? "FO" : u.role}` : `Updated ${u.name}'s details`;
+    if (user.trainerId !== u.trainerId) {
+      const [previous] = user.trainerId ? await tx.select().from(usersTable).where(eq(usersTable.id, user.trainerId)) : [];
+      summary += `; OJT trainer: ${previous?.name ?? "Unassigned"} → ${trainer?.name ?? "Unassigned"}`;
+    }
+    await tx.insert(activityTable).values({ actorName: actor.name, action: "user_updated", summary });
+    return u;
+  });
+  let u = saved;
   if (u.role === "fo" && !u.foCode) { await assignFoCodes(); [u] = await db.select().from(usersTable).where(eq(usersTable.id, userId)); }
-  await logActivity(actor.name, "user_updated", patch.role ? `Changed ${u.name}'s role to ${u.role === "fo" ? "FO" : u.role}` : `Updated ${u.name}'s details`);
   res.json(u);
 });
 
 router.delete("/users/:userId", async (req, res): Promise<void> => {
   const userId = intParam(req, "userId");
   const actor = await getStaff(req, ["admin"]);
-  const user = await getUserOr404(userId);
-  if (user.id === actor.id) throw new HttpError(400, "You cannot remove yourself");
-  if (user.role === "admin" && (await adminCount()) <= 1) throw new HttpError(400, "There must always be at least one admin");
-  await db.delete(usersTable).where(eq(usersTable.id, userId));
-  await logActivity(actor.name, "user_removed", `Removed ${user.name}${user.email ? ` (${user.email})` : ""}`);
+  if (userId === actor.id) throw new HttpError(400, "You cannot remove yourself");
+  await db.transaction(async tx => {
+    await lockAdminMembership(tx);
+    const [user] = await tx.select().from(usersTable).where(eq(usersTable.id, userId)).for("update");
+    if (!user) throw new HttpError(404, "Person not found");
+    if (user.role === "admin" && (await adminCount(tx)) <= 1) throw new HttpError(400, "There must always be at least one admin");
+    await tx.delete(usersTable).where(eq(usersTable.id, userId));
+    await tx.insert(activityTable).values({
+      actorName: actor.name, action: "user_removed",
+      summary: `Removed ${user.name}${user.email ? ` (${user.email})` : ""}`,
+    });
+  });
   res.json({ status: "ok" });
 });
 
@@ -290,27 +342,55 @@ router.post("/users/:userId/stage", async (req, res): Promise<void> => {
   const userId = intParam(req, "userId");
   const body = parseBody(SetUserStageBody, req.body);
   const actor = await getStaff(req);
-  const user = await getUserOr404(userId);
-  if (user.role !== "fo") throw new HttpError(400, "Only Field Officers have a stage");
-  if (body.stage === user.stage) throw new HttpError(400, `${user.name} is already in ${body.stage === "production" ? "Production" : "OJT"}`);
-  // Production only after OJT is finished: all five days approved and the final quiz passed. No one can skip this.
-  if (body.stage === "production") {
-    const p = await getProgress(userId);
-    if (!p.ojtComplete) throw new HttpError(400, `${user.name} has ${p.approvedCount} of 5 OJT days approved. All five must be scored with an average of 90% or more, then the final quiz passed, before Production.`);
-    if (!p.finalQuizUnlocked) throw new HttpError(400, `${user.name}'s OJT average is below 90%.`);
-    if (!p.finalQuizPassed) throw new HttpError(400, `${user.name} has passed the five OJT days but has not passed the final quiz yet.`);
+  const returning = body.stage === "ojt";
+  if ((returning || body.adminOverride) && actor.role !== "admin") {
+    throw new HttpError(403, "Only admins can override Production requirements or return an FO to OJT.");
   }
-  const [u] = await db
-    .update(usersTable)
-    .set(
-      body.stage === "production"
-        ? { stage: "production", productionMovedAt: new Date(), productionMovedByName: actor.name }
-        : { stage: "ojt" },
-    )
-    .where(eq(usersTable.id, userId))
-    .returning();
-  await logActivity(actor.name, "stage_changed", `Moved ${u.name} to ${body.stage === "production" ? "Production" : "OJT"}`);
-  res.json(u);
+  if (returning && (!body.returnMode || body.adminOverride)) throw new HttpError(400, "Choose resume or restart for OJT.");
+  if (!returning && body.returnMode) throw new HttpError(400, "Return options apply only to OJT.");
+  const restart = body.returnMode === "restart";
+  const checklist = restart || (!returning && !body.adminOverride) ? await getChecklist() : [];
+  const quiz = !returning && !body.adminOverride ? await getFinalQuiz() : null;
+  const updated = await db.transaction(async tx => {
+    const [user] = await tx.select().from(usersTable).where(eq(usersTable.id, userId)).for("update");
+    if (!user) throw new HttpError(404, "Field Officer not found");
+    if (user.role !== "fo") throw new HttpError(400, "Only Field Officers have a stage");
+    if (user.stage === body.stage) throw new HttpError(409, "This FO is already in that stage. Refresh the profile.");
+    if (!returning && !body.adminOverride) {
+      const rows = await tx.select().from(ojtDayProgressTable).where(eq(ojtDayProgressTable.userId, userId));
+      const passed = quiz && await tx.select({ id: quizAttemptsTable.id }).from(quizAttemptsTable).where(and(
+        eq(quizAttemptsTable.userId, userId), eq(quizAttemptsTable.quizId, quiz.id),
+        eq(quizAttemptsTable.passed, true), currentFinalAttempt(),
+      )).limit(1);
+      if (!quizUnlocked(buildDays(rows, checklist)) || !passed?.length) {
+        throw new HttpError(400, "Pass OJT and the final quiz first, or ask an admin to confirm an override.");
+      }
+    }
+    if (restart) {
+      // Archive the exact rows removed, including partial checklists, in the same transaction.
+      const rows = await tx.delete(ojtDayProgressTable).where(eq(ojtDayProgressTable.userId, userId)).returning();
+      const days = buildDays(rows, checklist);
+      const [prior] = await tx.select({ last: sql<number>`coalesce(max(${ojtAttemptsTable.attemptNumber}), 0)` })
+        .from(ojtAttemptsTable).where(eq(ojtAttemptsTable.userId, userId));
+      await tx.insert(ojtAttemptsTable).values({
+        userId, attemptNumber: prior.last + 1, result: "admin_restart",
+        averagePercent: scorecardOf(days).averagePercent ?? 0,
+        days: days.map(({ dayNumber, title, percent }) => ({ dayNumber, title, percent, snapshot: rows.find(r => r.dayNumber === dayNumber) })),
+      });
+      await tx.insert(ojtEventsTable).values({ userId, dayNumber: 1, action: "restarted", actorName: actor.name,
+        comment: "Admin returned this FO from Production and restarted OJT from Day 1." });
+    }
+    const [result] = await tx.update(usersTable).set(returning
+      ? { stage: "ojt", productionMovedAt: null, productionMovedByName: null, ...(restart ? { ojtCompletedAt: null } : {}) }
+      : { stage: "production", trainerId: null, productionMovedAt: new Date(), productionMovedByName: actor.name }
+    ).where(eq(usersTable.id, userId)).returning();
+    const destination = returning ? (restart ? "OJT (restarted from Day 1)" : "OJT (resumed progress)")
+      : body.adminOverride ? "Production (admin override)" : "Production";
+    await tx.insert(activityTable).values({ actorName: actor.name, action: "stage_changed", summary: `Moved ${user.name} to ${destination}` });
+    return SetUserStageResponse.parse(result);
+  });
+  req.log.info({ userId, actorId: actor.id, stage: body.stage, returnMode: body.returnMode, override: !!body.adminOverride }, "FO stage changed");
+  res.json(updated);
 });
 
 router.post("/users/:userId/hold", async (req, res): Promise<void> => {

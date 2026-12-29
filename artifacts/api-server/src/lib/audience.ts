@@ -2,6 +2,7 @@ import type { Request } from "express";
 import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db, usersTable, ALL_FOS, type Audience } from "@workspace/db";
 import { HttpError, STAFF_ROLES } from "./http";
+import { getProgress } from "./ojt";
 
 /** Cleans what the editor sent. Missing audience = every FO. */
 export function normalizeAudience(a?: Audience | null): Audience {
@@ -72,7 +73,17 @@ export function assertCanSee(req: Request, item: { recipientIds: number[] | null
 }
 
 /** Throws 404 when the signed-in FO may not see this quiz (staff see everything). */
-export function assertCanSeeQuiz(req: Request, q: Parameters<typeof quizReaches>[0]) {
+export async function assertCanSeeQuiz(req: Request, q: Parameters<typeof quizReaches>[0]) {
   const me = req.me!;
   if (!STAFF_ROLES.includes(me.role) && !quizReaches(q, me)) throw new HttpError(404, "Quiz not found");
+  if (me.role === "fo" && q.kind === "ojt_final" && !(await getProgress(me.id)).finalQuizUnlocked) {
+    throw new HttpError(403, "The final quiz unlocks after all five OJT days are scored with an average of 90% or more");
+  }
+}
+
+/** Editing translations also grants access to the entire answer key. */
+export function assertAnswerKeyAccess(role: string, ...audiences: Audience[]) {
+  if (audiences.some(a => a.supervisors) && !["admin", "trainer"].includes(role)) {
+    throw new HttpError(403, "Only trainers and admins can manage supervisor assessments");
+  }
 }

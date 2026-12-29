@@ -1,3 +1,5 @@
+import { readerPath } from "../lib/shared-content";
+
 import { Router, type IRouter, type Request, type Response } from "express";
 import crypto from "crypto";
 import { sql } from "drizzle-orm";
@@ -41,10 +43,10 @@ function unsign(signed: string | undefined): string | null {
   return a.length === b.length && crypto.timingSafeEqual(a, b) ? value : null;
 }
 
-function backToSignIn(res: Response, reason: string, email?: string) {
+function backToSignIn(res: Response, reason: string, email?: string, destination?: string) {
   const q = new URLSearchParams({ signin: reason });
   if (email) q.set("email", email);
-  res.redirect(`/?${q}`);
+  res.redirect(`${readerPath(destination) ?? "/"}?${q}`);
 }
 
 router.get("/auth/options", (_req: Request, res: Response) => {
@@ -52,14 +54,15 @@ router.get("/auth/options", (_req: Request, res: Response) => {
 });
 
 router.get("/auth/google", (req: Request, res: Response) => {
+  const destination = readerPath(req.query.returnTo);
   if (!enabled()) {
-    backToSignIn(res, "google_off");
+    backToSignIn(res, "google_off", undefined, destination);
     return;
   }
   const state = b64url(crypto.randomBytes(24));
   const verifier = b64url(crypto.randomBytes(32));
   const challenge = b64url(crypto.createHash("sha256").update(verifier).digest());
-  res.cookie(FLOW_COOKIE, sign(JSON.stringify({ state, verifier, exp: Date.now() + FLOW_TTL_MS })), {
+  res.cookie(FLOW_COOKIE, sign(JSON.stringify({ state, verifier, destination, exp: Date.now() + FLOW_TTL_MS })), {
     httpOnly: true, secure: true, sameSite: "lax", path: "/api/auth/google", maxAge: FLOW_TTL_MS,
   });
   const q = new URLSearchParams({
@@ -79,6 +82,8 @@ router.get("/auth/google", (req: Request, res: Response) => {
  * Admin connects the Google work account the app uses for Gmail, Drive and Sheets. Same Google keys and callback as
  * sign-in, with extra permissions and a refresh token. **Why:** the Replit Google connections failed to reconnect (December 2026).
  */
+// Old tabs may still have the personal Drive button.
+router.get("/rig-media/connect-drive", (_req, res) => { res.redirect("/staff/rig-media"); });
 router.get("/auth/google/connect", (req: Request, res: Response) => {
   if (!req.me || req.me.role !== "admin" || !isGoogleOwner(req.me.email)) {
     res.redirect("/staff?google=not_admin");
@@ -149,26 +154,32 @@ async function finishConnect(req: Request, res: Response, code: string, verifier
 router.get("/auth/google/callback", async (req: Request, res: Response) => {
   const raw = unsign(req.cookies?.[FLOW_COOKIE]);
   res.clearCookie(FLOW_COOKIE, { path: "/api/auth/google" });
-  if (!enabled() && !raw?.includes('"mode":"connect"')) {
-    backToSignIn(res, "google_off");
-    return;
-  }
-  if (typeof req.query.error === "string") {
-    // e.g. they pressed Cancel on Google's page.
-    if (raw?.includes('"mode":"connect"')) res.redirect("/staff?google=cancelled");
-    else backToSignIn(res, "failed");
-    return;
-  }
-  let flow: { state: string; verifier: string; exp: number; mode?: string; userId?: number } | null = null;
+  let flow: { destination?: string; state: string; verifier: string; exp: number; mode?: string; binding?: string; userId?: number } | null = null;
   try {
     flow = raw ? JSON.parse(raw) : null;
   } catch {
     flow = null;
   }
+  const destination = flow && flow.exp >= Date.now() && req.query.state === flow.state ? readerPath(flow.destination) : undefined;
+  if (!enabled() && !raw?.includes('"mode":"connect"')) {
+    backToSignIn(res, "google_off", undefined, destination);
+    return;
+  }
+  if (typeof req.query.error === "string") {
+    // e.g. they pressed Cancel on Google's page.
+    if (raw?.includes('"mode":"reviewer"')) res.redirect("/staff/rig-media?drive=permission");
+    else if (raw?.includes('"mode":"connect"')) res.redirect("/staff?google=cancelled");
+    else backToSignIn(res, "failed", undefined, destination);
+    return;
+  }
   const code = typeof req.query.code === "string" ? req.query.code : "";
   if (!flow || flow.exp < Date.now() || req.query.state !== flow.state || !code) {
     req.log.warn("Google sign-in callback with a missing or mismatched state");
     backToSignIn(res, "failed");
+    return;
+  }
+  if (req.me?.role === "qa" || flow.mode === "reviewer") {
+    res.redirect("/staff/rig-media");
     return;
   }
   if (flow.mode === "connect") {
@@ -196,33 +207,33 @@ router.get("/auth/google/callback", async (req: Request, res: Response) => {
     });
     if (!tokenRes.ok) {
       req.log.warn({ status: tokenRes.status }, "Google token exchange failed");
-      backToSignIn(res, "failed");
+      backToSignIn(res, "failed", undefined, destination);
       return;
     }
     const { access_token } = (await tokenRes.json()) as { access_token?: string };
     const infoRes = access_token ? await fetch(USERINFO_URL, { headers: { authorization: `Bearer ${access_token}` } }) : null;
     if (!infoRes?.ok) {
       req.log.warn({ status: infoRes?.status }, "Google profile fetch failed");
-      backToSignIn(res, "failed");
+      backToSignIn(res, "failed", undefined, destination);
       return;
     }
     const info = (await infoRes.json()) as { email?: string; email_verified?: boolean };
     const email = info.email?.trim().toLowerCase();
     if (!email || info.email_verified !== true) {
-      backToSignIn(res, "no_email");
+      backToSignIn(res, "no_email", undefined, destination);
       return;
     }
     const [person] = await db.select().from(usersTable).where(sql`lower(${usersTable.email}) = ${email}`);
     if (!person) {
       req.log.info("Google sign-in for an email not on the people list");
-      backToSignIn(res, "not_invited", email);
+      backToSignIn(res, "not_invited", email, destination);
       return;
     }
     await startSession(res, person, "google");
-    res.redirect(person.role === "fo" ? "/fo" : "/staff");
+    res.redirect(destination ?? (person.role === "fo" ? "/fo" : "/staff"));
   } catch (er) {
     req.log.error({ err: (er as Error).message }, "Google sign-in failed");
-    backToSignIn(res, "failed");
+    backToSignIn(res, "failed", undefined, destination);
   }
 });
 

@@ -11,7 +11,7 @@ export interface LibraryUploadFile {
   fileName: string;
   /** @minLength 1 */
   filePath: string;
-  /** @minimum 0 */
+  /** @minimum 1 */
   fileSize: number;
   mimeType: string;
   folder?: string;

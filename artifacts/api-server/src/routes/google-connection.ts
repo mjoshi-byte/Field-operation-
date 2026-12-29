@@ -4,7 +4,7 @@ import { db, googleConnectionTable } from "@workspace/db";
 import { getStaff, HttpError } from "../lib/http";
 import { canSendEmail, forgetToken, getConnection, googleFetch, googleKeys, integrationEmail, isGoogleOwner, serviceAccount } from "../lib/google";
 import { sendEmail } from "../lib/email";
-import { setupRigFolders } from "../lib/rig-media";
+import { rigTargets, setupRigFolders } from "../lib/rig-media";
 
 /** Status, test and disconnect for the Google account the app uses (admins; viewers can look). */
 const router: IRouter = Router();
@@ -59,19 +59,14 @@ router.post("/google-connection/test", async (req, res) => {
     await sendEmail({ to: [me.email], subject: "Test email from Instawork Learn", html: "<p>Emails from Instawork Learn are working.</p>" });
     return `Test email sent to ${me.email}`;
   });
-  // Finds or makes the rig media folders and Sheet in the connected account first.
-  let t: Awaited<ReturnType<typeof setupRigFolders>> | null = null;
-  const setupErr = await setupRigFolders().then((x) => { t = x; return null; }, (e: unknown) => short(e));
   const drive = await check(async () => {
-    if (!t) throw new Error(setupErr ?? "Could not set up the Drive folders");
-    const r = await googleFetch("google-drive", `/drive/v3/files/${(t as { rootId: string }).rootId}?fields=name&supportsAllDrives=true`);
-    if (!r.ok) throw new Error(`Google Drive said ${r.status}: ${(await r.text().catch(() => "")).slice(0, 200)}`);
-    return `Can open "${((await r.json()) as { name: string }).name}"`;
+    await setupRigFolders();
+    return "Can add files to the designated rig Drive folder";
   });
   const sheets = await check(async () => {
-    if (!t) throw new Error(setupErr ?? "Could not set up the Sheet");
-    const r = await googleFetch("google-sheet", `/v4/spreadsheets/${(t as { sheetId: string }).sheetId}?fields=properties.title`);
-    if (!r.ok) throw new Error(`Google Sheets said ${r.status}: ${(await r.text().catch(() => "")).slice(0, 200)}`);
+    const { sheetId } = await rigTargets();
+    const r = await googleFetch("google-sheet", `/v4/spreadsheets/${sheetId}?fields=properties.title`);
+    if (!r.ok) throw new Error(`Cannot open the reporting sheet (Google Sheets ${r.status})`);
     return `Can open "${((await r.json()) as { properties: { title: string } }).properties.title}"`;
   });
   res.json({ gmail, drive, sheets });

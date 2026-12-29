@@ -1,12 +1,11 @@
-import { Link, useLocation, useParams, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { BookOpen, ChevronRight, FileQuestion, Trophy } from "lucide-react";
 import {
-  useGetQuiz, getGetQuizQueryKey, useListQuizzes, getListQuizzesQueryKey, useGetSupervisorLeaderboard,
+  useListQuizzes, getListQuizzesQueryKey, useGetSupervisorLeaderboard,
 } from "@workspace/api-client-react";
 import { useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { EmptyState, ErrorState, LoadingList, PageTitle, Pill, SkeletonBlock, Stagger, StaggerItem } from "@/components/bits";
-import { QuizRunner } from "@/components/quiz-runner";
+import { EmptyState, ErrorState, LoadingList, PageTitle, Pill, Stagger, StaggerItem } from "@/components/bits";
 import { LibraryBrowser } from "@/components/library-browser";
 
 type Tab = "quizzes" | "leaderboard" | "documents";
@@ -106,26 +105,6 @@ function Leaderboard() {
           </li>
         ))}
       </ol>
-    </div>
-  );
-}
-
-export function StaffSupervisorQuiz() {
-  const params = useParams<{ quizId: string }>();
-  const id = Number(params.quizId);
-  const { userId, user } = useSession();
-  const q = useGetQuiz(id, { query: { enabled: id > 0, queryKey: getGetQuizQueryKey(id) } });
-  return (
-    <div>
-      <Link href="/staff/supervisor" className="mb-3 inline-flex min-h-11 items-center font-bold hover:underline">&larr; Supervisor corner</Link>
-      {q.isLoading && <SkeletonBlock className="h-80" />}
-      {q.isError && <ErrorState error={q.error} onRetry={() => q.refetch()} />}
-      {q.data && (
-        <>
-          <PageTitle kicker={`Pass mark ${q.data.passMark}%`} title={q.data.title} sub={q.data.description ?? undefined} />
-          {user?.role === "supervisor" ? <QuizRunner quiz={q.data} userId={userId} /> : <EmptyState icon={FileQuestion} title="Only supervisors take this quiz" />}
-        </>
-      )}
     </div>
   );
 }

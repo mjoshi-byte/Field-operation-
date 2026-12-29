@@ -10,11 +10,13 @@ import type { RigMediaConfigIcNames } from './rigMediaConfigIcNames';
 import type { RigMediaType } from './rigMediaType';
 
 export interface RigMediaConfig {
+  /** Verified reviewer Drive account for this session only */
+  reviewerDriveEmail?: string;
   cities: RigCity[];
   /** The Drive folder holding every city folder */
   driveRootUrl: string;
   bangaloreIcNames: string[];
-  /** IC names to suggest per city (Bangalore = fixed list; other cities = names used before) */
+  /** Active supervisor names for FO uploads; staff filters also include historical names */
   icNames: RigMediaConfigIcNames;
   mediaTypes: RigMediaType[];
   maxVideoBytes: number;

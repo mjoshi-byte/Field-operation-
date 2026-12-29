@@ -90,9 +90,13 @@ describe("interrupting the schema drift tests", () => {
       );
       const pgid = child.pid!;
       try {
-        // The tests' own connection plus at least one from a running drift check.
+        // Schema setup can itself have multiple backends. Wait for the actual
+        // child check before interrupting, not just a second connection.
         await waitFor(
-          async () => (await count("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1", [dbName])) >= 2,
+          async () => (await count(
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1 AND application_name = 'drift-test-child'",
+            [dbName],
+          )) >= 1,
           120_000,
           `a drift check connected to ${dbName}`,
         );

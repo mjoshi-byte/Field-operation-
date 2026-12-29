@@ -8,5 +8,6 @@
 
 export interface UploadUrlResponse {
   uploadURL: string;
+  resumable?: boolean;
   objectPath: string;
 }

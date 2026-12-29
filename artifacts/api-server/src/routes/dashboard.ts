@@ -1,9 +1,11 @@
 import { Router, type IRouter } from "express";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { getStaff } from "../lib/http";
-import { db, usersTable, ojtDayProgressTable, certificatesTable, activityTable, quizAttemptsTable, quizzesTable, updatesTable, updateReceiptsTable } from "@workspace/db";
+import { and, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
+import { GetReviewQueueResponse } from "@workspace/api-zod";
+import { ojtAttemptsTable as attempts, ojtEvidenceTable as evidence } from "@workspace/db";
+import { getMe, getStaff, HttpError } from "../lib/http";
+import { db, usersTable, ojtAttendanceTable, ojtDayProgressTable, certificatesTable, activityTable, quizAttemptsTable, quizzesTable, updatesTable, updateReceiptsTable } from "@workspace/db";
 import { isRecipient, quizReaches } from "../lib/audience";
-import { buildDays, getAllProgressRows, getFinalQuiz, getChecklist, scorecardOf, quizUnlocked } from "../lib/ojt";
+import { currentFinalAttempt, buildDays, getAllProgressRows, getFinalQuiz, getChecklist, scorecardOf, quizUnlocked } from "../lib/ojt";
 
 const router: IRouter = Router();
 
@@ -12,7 +14,7 @@ async function foSummaries() {
   const progress = await getAllProgressRows(fos.map((f) => f.id));
   const certs = await db.select({ userId: certificatesTable.userId }).from(certificatesTable);
   const certified = new Set(certs.map((c) => c.userId));
-  const ics = new Map((await db.select({ id: usersTable.id, name: usersTable.name }).from(usersTable).where(inArray(usersTable.role, ["supervisor", "trainer"]))).map((u) => [u.id, u.name]));
+  const staff = new Map((await db.select({ id: usersTable.id, name: usersTable.name, role: usersTable.role, status: usersTable.status }).from(usersTable).where(inArray(usersTable.role, ["supervisor", "trainer"]))).map((u) => [u.id, u]));
   const finalQuiz = await getFinalQuiz();
   const checklist = await getChecklist();
   const quiz = new Map<number, { best: number; passed: boolean }>();
@@ -20,13 +22,14 @@ async function foSummaries() {
     const attempts = await db
       .select({ userId: quizAttemptsTable.userId, score: quizAttemptsTable.score, passed: quizAttemptsTable.passed })
       .from(quizAttemptsTable)
-      .where(and(eq(quizAttemptsTable.quizId, finalQuiz.id), inArray(quizAttemptsTable.userId, fos.map((f) => f.id))));
+      .where(and(currentFinalAttempt(), eq(quizAttemptsTable.quizId, finalQuiz.id), inArray(quizAttemptsTable.userId, fos.map((f) => f.id))));
     for (const a of attempts) {
       const q = quiz.get(a.userId);
       quiz.set(a.userId, { best: Math.max(q?.best ?? -Infinity, a.score), passed: (q?.passed ?? false) || a.passed });
     }
   }
   return fos.map((f) => {
+    const trainer = f.trainerId ? staff.get(f.trainerId) : null;
     const rows = progress.get(f.id) ?? [];
     const days = buildDays(rows, checklist);
     const sc = scorecardOf(days);
@@ -49,7 +52,8 @@ async function foSummaries() {
       certified: certified.has(f.id),
       shadowingFoName: f.shadowingFoName,
       email: f.email,
-      icName: f.icId ? (ics.get(f.icId) ?? null) : null,
+      icName: f.icId ? (staff.get(f.icId)?.name ?? null) : null,
+      trainerName: f.stage === "ojt" && trainer?.role === "trainer" && trainer.status === "active" ? trainer.name : null,
       lastSignInAt: f.lastSignInAt,
       bestFinalScore: quiz.get(f.id)?.best ?? null,
       finalQuizPassed,
@@ -65,7 +69,13 @@ async function foSummaries() {
 router.get("/dashboard/ojt-overview", async (req, res): Promise<void> => {
   await getStaff(req);
   const all = await foSummaries();
-  const fos = all.map(({ redoTotal: _r, movedFromOjt: _m, ...rest }) => rest);
+  const logins = new Map<number, string[]>();
+  for (const row of await db.select().from(ojtAttendanceTable).orderBy(desc(ojtAttendanceTable.day))) {
+    const times = logins.get(row.userId) ?? [];
+    times.push(row.firstLoginAt.toISOString());
+    logins.set(row.userId, times);
+  }
+  const fos = all.map(({ redoTotal: _r, movedFromOjt: _m, ...rest }) => ({ ...rest, ojtLogins: logins.get(rest.userId) ?? [] }));
   res.json({
     inOjt: fos.filter((f) => f.stage === "ojt").length,
     inProduction: fos.filter((f) => f.stage === "production").length,
@@ -84,32 +94,103 @@ router.get("/dashboard/ojt-overview", async (req, res): Promise<void> => {
 router.get("/dashboard/review-queue", async (req, res): Promise<void> => {
   await getStaff(req);
   const checklist = await getChecklist();
+  const p = ojtDayProgressTable;
+  const past = db
+    .select({ userId: attempts.userId, last: max(attempts.attemptNumber).as("last_attempt") })
+    .from(attempts)
+    .groupBy(attempts.userId)
+    .as("past");
   const rows = await db
-    .select({ p: ojtDayProgressTable, u: usersTable })
-    .from(ojtDayProgressTable)
-    .innerJoin(usersTable, eq(usersTable.id, ojtDayProgressTable.userId))
-    .where(eq(ojtDayProgressTable.status, "submitted"))
-    .orderBy(asc(ojtDayProgressTable.submittedAt));
-  res.json(
-    rows.map(({ p, u }) => ({
-      userId: u.id,
-      userName: u.name,
-      city: u.city,
+    .select({
+      userId: p.userId,
+      userName: usersTable.name,
+      city: usersTable.city,
       dayNumber: p.dayNumber,
-      dayTitle: checklist[p.dayNumber - 1]?.title ?? `Day ${p.dayNumber}`,
       submittedAt: p.submittedAt,
       redoCount: p.redoCount,
+      photoCount: sql<number>`count(*) filter (where ${evidence.contentType} like 'image/%')`.mapWith(Number),
+      videoCount: sql<number>`count(*) filter (where ${evidence.contentType} like 'video/%')`.mapWith(Number),
+    })
+    .from(p)
+    .innerJoin(usersTable, eq(usersTable.id, p.userId))
+    .leftJoin(past, eq(past.userId, p.userId))
+    .leftJoin(evidence, and(
+      eq(evidence.userId, p.userId),
+      eq(evidence.dayNumber, p.dayNumber),
+      eq(evidence.attemptNumber, sql`coalesce(${past.last}, 0) + 1`),
+      eq(evidence.ready, true),
+    ))
+    .where(eq(p.status, "submitted"))
+    .groupBy(p.id, usersTable.id)
+    .orderBy(asc(p.submittedAt));
+  res.json(GetReviewQueueResponse.parse(
+    rows.map(row => ({
+      ...row,
+      dayTitle: checklist[row.dayNumber - 1]?.title ?? `Day ${row.dayNumber}`,
     })),
-  );
+  ));
 });
 
-router.get("/dashboard/ojt-leaderboard", async (req, res): Promise<void> => {
+router.get("/dashboard/quiz-report", async (req, res) => {
   await getStaff(req);
-  const all = (await foSummaries()).filter((f) => f.stage === "ojt" || f.approvedCount > 0);
+  res.setHeader("Cache-Control", "private, no-store");
+  const [people, quizzes, attempts] = await Promise.all([
+    db.select({ id: usersTable.id, name: usersTable.name, city: usersTable.city, role: usersTable.role, stage: usersTable.stage, foCode: usersTable.foCode })
+      .from(usersTable).where(inArray(usersTable.role, ["fo", "supervisor"])).orderBy(asc(usersTable.name)),
+    db.select({ id: quizzesTable.id, title: quizzesTable.title, kind: quizzesTable.kind, audience: quizzesTable.audience, recipientIds: quizzesTable.recipientIds })
+      .from(quizzesTable).orderBy(desc(quizzesTable.createdAt)),
+    db.select({ userId: quizAttemptsTable.userId, quizId: quizAttemptsTable.quizId, score: quizAttemptsTable.score, passed: quizAttemptsTable.passed, at: quizAttemptsTable.createdAt })
+      .from(quizAttemptsTable).orderBy(desc(quizAttemptsTable.createdAt)),
+  ]);
+  const results = new Map<string, { best: number; count: number; passed: boolean; last: Date }>();
+  for (const a of attempts) {
+    const key = `${a.quizId}:${a.userId}`;
+    const row = results.get(key) ?? { best: 0, count: 0, passed: false, last: a.at };
+    row.count++;
+    row.best = Math.max(row.best, a.score);
+    row.passed ||= a.passed;
+    results.set(key, row);
+  }
+  const trainees = people.filter(p => p.role === "fo" && p.stage === "ojt");
+  const progress = await getAllProgressRows(trainees.map(p => p.id));
+  const checklist = await getChecklist();
+  const unlocked = new Set(trainees.filter(p => quizUnlocked(buildDays(progress.get(p.id) ?? [], checklist))).map(p => p.id));
+  const rows = [];
+  for (const q of quizzes) {
+    for (const p of people) {
+      const a = results.get(`${q.id}:${p.id}`);
+      const final = q.kind === "ojt_final";
+      // Preserve real attempts after a stage change; don't assign finals to direct Production hires.
+      if (!a && (!quizReaches(q, p) || (final && p.stage !== "ojt"))) continue;
+      rows.push({
+        quizId: q.id, title: q.title, kind: q.kind, userId: p.id, name: p.name, city: p.city, foCode: p.foCode,
+        group: p.role === "supervisor" ? "Supervisor" : p.stage === "production" ? "Production" : "OJT",
+        attempts: a?.count ?? 0, best: a?.best ?? null, lastAttempt: a?.last ?? null,
+        result: a ? (a.passed ? "Passed" : "Failed") : final && !unlocked.has(p.id) ? "Locked" : "Pending",
+      });
+    }
+  }
+  res.json(rows);
+});
+
+async function ojtRanking(includeGraduates: boolean) {
+  const all = (await foSummaries()).filter((f) => f.stage === "ojt" || (includeGraduates && f.approvedCount > 0));
   all.sort((a, b) => b.approvedCount - a.approvedCount || a.redoTotal - b.redoTotal || a.name.localeCompare(b.name));
-  res.json(
-    all.map((f, i) => ({ rank: i + 1, userId: f.userId, name: f.name, city: f.city, approvedCount: f.approvedCount, redoCount: f.redoTotal, certified: f.certified })),
-  );
+  return all.map((f, i) => ({ rank: i + 1, userId: f.userId, name: f.name, city: f.city, approvedCount: f.approvedCount, redoCount: f.redoTotal, certified: f.certified }));
+}
+
+router.get("/dashboard/ojt-leaderboard", async (req, res) => {
+  await getStaff(req);
+  res.json(await ojtRanking(true));
+});
+
+router.get("/fo/leaderboard/:stage", async (req, res) => {
+  const me = getMe(req);
+  if (me.role !== "fo" || !me.stage || !["ojt", "production"].includes(me.stage) || me.stage !== req.params.stage) {
+    throw new HttpError(403, "You can only view your own FO stage's leaderboard.");
+  }
+  res.setHeader("Cache-Control", "private, no-store");
+  res.json(me.stage === "ojt" ? await ojtRanking(false) : (await productionOverview()).leaderboard);
 });
 
 const NEW_UPDATE_DAYS = 5;
@@ -117,6 +198,10 @@ const NEW_UPDATE_DAYS = 5;
 /** Production tab: KPIs, per-quiz results and a leaderboard, counting only FOs in Production. */
 router.get("/dashboard/production-overview", async (req, res): Promise<void> => {
   await getStaff(req);
+  res.json(await productionOverview());
+});
+
+async function productionOverview() {
   const fos = await db.select().from(usersTable).where(and(eq(usersTable.role, "fo"), eq(usersTable.stage, "production"))).orderBy(asc(usersTable.name));
   const ids = new Set(fos.map((f) => f.id));
   const updates = await db.select().from(updatesTable).orderBy(desc(updatesTable.publishedAt));
@@ -170,7 +255,7 @@ router.get("/dashboard/production-overview", async (req, res): Promise<void> => 
   });
   ranked.sort((a, b) => b.quizzesPassed - a.quizzesPassed || b.updatesAcknowledged - a.updatesAcknowledged || (b.averageScore ?? -1) - (a.averageScore ?? -1) || a.name.localeCompare(b.name));
 
-  res.json({
+  return {
     inProduction: fos.length,
     onHold: fos.filter((f) => f.status === "on_hold").length,
     newUpdates: updates.filter((u) => u.publishedAt.getTime() >= since).length,
@@ -179,8 +264,8 @@ router.get("/dashboard/production-overview", async (req, res): Promise<void> => 
     updatesPendingAck,
     quizzes: quizStats,
     leaderboard: ranked.map((r, i) => ({ rank: i + 1, ...r })),
-  });
-});
+  };
+}
 
 /** Supervisors ranked on the supervisor quizzes: quizzes passed, then average best score. */
 router.get("/dashboard/supervisor-leaderboard", async (req, res): Promise<void> => {

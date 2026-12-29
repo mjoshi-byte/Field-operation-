@@ -7,5 +7,9 @@
  */
 
 export interface DayChecksInput {
+  /**
+     * @maxItems 512
+     * @items.maxLength 128
+     */
   checked: string[];
 }

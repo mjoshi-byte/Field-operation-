@@ -1,3 +1,5 @@
+import { filterPeople } from "@/lib/people-filter";
+import { TrainerSelect, trainerLabel } from "@/components/ojt-trainer";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { Download, Mail, Pencil, Search, Trash2, UserCog, UserPlus, Users } from "lucide-react";
@@ -18,8 +20,8 @@ import { downloadCsv } from "@/lib/sheet-file";
 import { PEOPLE_HEADER, peopleExportRow } from "@/lib/people-sheet";
 import { Avatar, Btn, EmptyState, ErrorState, Field, LoadingList, PageTitle, Pill, Stagger, StaggerItem, inputCls } from "@/components/bits";
 
-type Form = { name: string; email: string; mobile: string; city: string; language: Language; role: Role; stage: Stage; shadowingFoName: string; icId: string };
-const EMPTY: Form = { name: "", email: "", mobile: "", city: "", language: "hi", role: "fo", stage: "ojt", shadowingFoName: "", icId: "" };
+type Form = { name: string; email: string; mobile: string; city: string; language: Language; role: Role; stage: Stage; shadowingFoName: string; icId: string; trainerId: string };
+const EMPTY: Form = { name: "", email: "", mobile: "", city: "", language: "hi", role: "fo", stage: "ojt", shadowingFoName: "", icId: "", trainerId: "" };
 const ROLE_ORDER: Role[] = ["admin", "supervisor", "trainer", "qa", "viewer", "fo"];
 
 
@@ -36,13 +38,16 @@ function PersonDialog({ person, open, onOpenChange }: { person?: User; open: boo
   const { toast } = useToast();
   const [f, setF] = useState<Form>(() =>
     person
-      ? { name: person.name, email: person.email ?? "", mobile: person.mobile ?? "", city: person.city, language: person.language, role: person.role, stage: person.stage ?? "ojt", shadowingFoName: person.shadowingFoName ?? "", icId: person.icId ? String(person.icId) : "" }
+      ? { name: person.name, email: person.email ?? "", mobile: person.mobile ?? "", city: person.city, language: person.language, role: person.role, stage: person.stage ?? "ojt", shadowingFoName: person.shadowingFoName ?? "", icId: person.icId ? String(person.icId) : "", trainerId: String(person.trainerId ?? "") }
       : EMPTY,
   );
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
   const busy = create.isPending || update.isPending;
   const users = useListUsers();
   const ics = (users.data ?? []).filter((u) => u.role === "supervisor" || u.role === "trainer").sort((a, b) => a.name.localeCompare(b.name));
+  const ojt = f.role === "fo" && f.stage === "ojt";
+  const production = f.role === "fo" && f.stage === "production";
+  const trainerId = f.trainerId ? Number(f.trainerId) : null;
   const icId = f.icId ? Number(f.icId) : null;
 
   const submit = (e: React.FormEvent) => {
@@ -59,7 +64,9 @@ function PersonDialog({ person, open, onOpenChange }: { person?: User; open: boo
     const fail = (er: unknown) => toast({ title: person ? "Could not save" : "Could not add", description: errMsg(er), variant: "destructive" });
     if (person) {
       update.mutate(
-        { userId: person.id, data: { name: f.name.trim(), email: f.email.trim(), mobile: f.mobile.trim(), city: f.city.trim(), language: f.language, role: f.role, shadowingFoName: f.shadowingFoName.trim(), ...(f.role === "fo" ? { icId } : {}) } },
+        { userId: person.id, data: { name: f.name.trim(), email: f.email.trim(), mobile: f.mobile.trim(), city: f.city.trim(), language: f.language, role: f.role, shadowingFoName: f.shadowingFoName.trim(),
+          ...(production && icId !== (person.icId ?? null) ? { icId } : {}),
+          ...(ojt && trainerId !== (person.trainerId ?? null) ? { trainerId } : {}), } },
         { onSuccess: done, onError: fail },
       );
     } else {
@@ -67,8 +74,8 @@ function PersonDialog({ person, open, onOpenChange }: { person?: User; open: boo
         {
           data: {
             name: f.name.trim(), email: f.email.trim(), city: f.city.trim(), language: f.language, role: f.role,
-            stage: f.role === "fo" ? f.stage : undefined, mobile: f.mobile.trim() || undefined,
-            shadowingFoName: f.role === "fo" ? f.shadowingFoName.trim() || undefined : undefined, icId: f.role === "fo" ? icId : undefined, actorId: userId, sendPasswordEmail: false,
+            trainerId: ojt ? trainerId : undefined, stage: f.role === "fo" ? f.stage : undefined, mobile: f.mobile.trim() || undefined,
+            shadowingFoName: f.role === "fo" ? f.shadowingFoName.trim() || undefined : undefined, icId: production ? icId : undefined, actorId: userId, sendPasswordEmail: false,
           },
         },
         { onSuccess: done, onError: fail },
@@ -82,7 +89,7 @@ function PersonDialog({ person, open, onOpenChange }: { person?: User; open: boo
         <DialogHeader><DialogTitle className="font-display text-2xl">{person ? `Edit ${person.name}` : "Add a person"}</DialogTitle></DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           <Field label="Full name"><input className={inputCls} value={f.name} onChange={(e) => set("name", e.target.value)} data-testid="input-person-name" /></Field>
-          <Field label="Email" hint="They sign in with just this email">
+          <Field label="Email" hint="They sign in with an email code or Google">
             <input type="email" className={inputCls} value={f.email} onChange={(e) => set("email", e.target.value)} data-testid="input-person-email" />
           </Field>
           <div className="grid grid-cols-2 gap-3">
@@ -111,12 +118,16 @@ function PersonDialog({ person, open, onOpenChange }: { person?: User; open: boo
                 </Field>
               )}
               <Field label="Shadowing FO"><input className={inputCls} value={f.shadowingFoName} onChange={(e) => set("shadowingFoName", e.target.value)} data-testid="input-person-shadowing" /></Field>
-              <Field label="IC (in-charge)" hint="Used to send updates and quizzes to an IC's FOs">
-                <select className={inputCls} value={f.icId} onChange={(e) => set("icId", e.target.value)} data-testid="select-person-ic">
-                  <option value="">No IC</option>
-                  {ics.map((u) => <option key={u.id} value={u.id}>{u.name} ({ROLE[u.role]})</option>)}
-                </select>
-              </Field>
+              {ojt ? (
+                <div className="col-span-2"><TrainerSelect label="Trainer" value={f.trainerId} exclude={person?.id} onChange={v => set("trainerId", v)} testId="select-person-trainer" /></div>
+              ) : (
+                <Field label="IC (in-charge)" hint="Used to send updates and quizzes to an IC's FOs">
+                  <select className={inputCls} value={f.icId} onChange={(e) => set("icId", e.target.value)} data-testid="select-person-ic">
+                    <option value="">No IC</option>
+                    {ics.map((u) => <option key={u.id} value={u.id}>{u.name} ({ROLE[u.role]})</option>)}
+                  </select>
+                </Field>
+              )}
             </div>
           )}
           <Btn type="submit" variant="accent" size="lg" className="w-full" disabled={busy} testId="button-save-person">
@@ -137,6 +148,7 @@ export function StaffPeople() {
   const { toast } = useToast();
   const [q, setQ] = useState("");
   const [role, setRole] = useState<"all" | Role>("all");
+  const [stage, setStage] = useState<"all" | Stage>("all");
   const [adding, setAdding] = useState(false);
   const [bulk, setBulk] = useState(false);
   const [city, setCity] = useState("all");
@@ -147,13 +159,7 @@ export function StaffPeople() {
 
   const now = Date.now();
   const isStale = (u: User) => now - loginTime(u) > STALE_MS;
-  const base = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return (users.data ?? [])
-      .filter((u) => role === "all" || u.role === role)
-      .filter((u) => city === "all" || u.city.trim() === city)
-      .filter((u) => !needle || u.name.toLowerCase().includes(needle) || (u.foCode ?? "").toLowerCase().includes(needle) || (u.email ?? "").toLowerCase().includes(needle) || u.city.toLowerCase().includes(needle));
-  }, [users.data, q, role, city]);
+  const base = useMemo(() => filterPeople(users.data ?? [], q, role, stage, city), [users.data, q, role, stage, city]);
   const staleCount = base.filter(isStale).length;
   const list = useMemo(
     () =>
@@ -199,7 +205,7 @@ export function StaffPeople() {
       <PageTitle
         kicker="Access"
         title="People"
-        sub="Everyone who can sign in. They sign in by typing their email; remove them to take access away."
+        sub="Everyone who can sign in. They sign in with an email code or Google; remove them to take access away."
         action={
           <div className="flex flex-wrap gap-2">
             <Btn variant="outline" onClick={downloadList} disabled={!users.data || list.length === 0} testId="button-download-people"><Download className="h-5 w-5" /> Download list</Btn>
@@ -208,15 +214,22 @@ export function StaffPeople() {
           </div>
         }
       />
-      <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_200px_200px]">
-        <div className="relative">
+      <div className={`mb-5 grid grid-cols-1 gap-3 ${role === "fo" ? "sm:grid-cols-3 lg:grid-cols-[minmax(0,1fr)_10rem_10rem_10rem]" : "sm:grid-cols-[1fr_200px_200px]"}`}>
+        <div className={role === "fo" ? "relative sm:col-span-3 lg:col-span-1" : "relative"}>
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
           <input className={`${inputCls} pl-11`} placeholder="Search name, FO ID, email or city" value={q} onChange={(e) => setQ(e.target.value)} data-testid="input-search-people" />
         </div>
-        <select className={inputCls} value={role} onChange={(e) => setRole(e.target.value as "all" | Role)} data-testid="filter-people-role">
+        <select className={inputCls} value={role} onChange={(e) => { setRole(e.target.value as "all" | Role); setStage("all"); }} data-testid="filter-people-role">
           <option value="all">All roles</option>
           {ROLE_ORDER.map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}
         </select>
+        {role === "fo" && (
+          <select aria-label="Field Officer stage" className={inputCls} value={stage} onChange={(e) => setStage(e.target.value as "all" | Stage)} data-testid="filter-people-stage">
+            <option value="all">All stages</option>
+            <option value="ojt">OJT</option>
+            <option value="production">Production</option>
+          </select>
+        )}
         <select className={inputCls} value={city} onChange={(e) => setCity(e.target.value)} data-testid="filter-people-city">
           <option value="all">All cities</option>
           {cities.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -258,6 +271,7 @@ export function StaffPeople() {
                   <div className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
                     <span className="inline-flex items-center gap-1 break-all"><Mail className="h-3.5 w-3.5 shrink-0" />{u.email ?? "No email yet"}</span>
                     <span>{u.city}</span>
+                    {u.stage === "ojt" && <span data-testid={`text-trainer-${u.id}`}>OJT trainer: {trainerLabel(u.trainerId, byId.get(u.trainerId ?? 0))}</span>}
                     {u.icId && <span data-testid={`text-ic-${u.id}`}>IC: {byId.get(u.icId)?.name ?? "—"}</span>}
                   </div>
                 </div>

@@ -1,3 +1,4 @@
+import attendanceRouter from "./attendance";
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import authRouter from "./auth";
@@ -16,6 +17,7 @@ import googleConnectionRouter from "./google-connection";
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(attendanceRouter);
 router.use(authRouter);
 router.use(googleAuthRouter);
 router.use(usersRouter);

@@ -1,3 +1,4 @@
+import { ShareLink } from "@/components/share-link";
 import { useState } from "react";
 import { Award, BookPlus, Eye, FileQuestion, Languages, Megaphone, Paperclip, Plus, Printer, Users } from "lucide-react";
 import {
@@ -41,7 +42,8 @@ function Funnel({ label, n, of, cls }: { label: string; n: number; of: number; c
 }
 
 export function StaffUpdates() {
-  const { userId } = useSession();
+  const { userId, user } = useSession();
+  const canSup = user?.role === "admin" || user?.role === "trainer";
   const list = useListUpdates();
   const stats = useGetUpdateStats();
   const create = useCreateUpdate();
@@ -101,10 +103,12 @@ export function StaffUpdates() {
                 <SentTo audience={u.audience} recipientIds={u.recipientIds} testId={`sent-to-update-${u.id}`} />
                 <div className="mt-2 flex flex-wrap items-center gap-3">
                   <LangBadges codes={u.versions?.map((v) => v.language) ?? []} />
-                  <button type="button" onClick={() => setLangsFor({ id: u.id, title: u.title })} className="inline-flex min-h-9 items-center gap-1 text-sm font-bold underline" data-testid={`button-languages-update-${u.id}`}>
+                  {(!u.audience?.supervisors || canSup) && <button type="button" onClick={() => setLangsFor({ id: u.id, title: u.title })} className="inline-flex min-h-9 items-center gap-1 text-sm font-bold underline" data-testid={`button-languages-update-${u.id}`}>
                     <Languages className="h-4 w-4" /> Languages
-                  </button>
+                  </button>}
                 </div>
+                <p className="mt-2 text-sm text-muted-foreground">Share this update and quiz. FOs must read and acknowledge the update first.</p>
+                <ShareLink kind="updates" id={u.id} />
                 {s && (
                   <div className="mt-4 space-y-2">
                     <Funnel label="Assigned" n={s.assigned} of={s.assigned} cls="bg-primary" />
@@ -204,12 +208,13 @@ export function StaffQuizzes() {
               <div className="text-lg font-bold">{q.title}</div>
               {q.description && <p className="text-muted-foreground">{q.description}</p>}
               <div className="mt-2 flex flex-wrap gap-2 text-sm"><Pill className="border-foreground bg-card">{q.questionCount} questions</Pill><Pill className="border-foreground bg-accent">Pass {q.passMark}%</Pill><span className="text-muted-foreground">Created {fmtDate(q.createdAt)}</span></div>
+              <ShareLink kind={q.audience?.supervisors ? "supervisor-quizzes" : "quizzes"} id={q.id} />
               <SentTo audience={q.audience} recipientIds={q.recipientIds} testId={`sent-to-quiz-${q.id}`} />
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <LangBadges codes={q.languages ?? []} />
-                <button type="button" onClick={() => setLangsFor({ id: q.id, title: q.title })} className="inline-flex min-h-9 items-center gap-1 text-sm font-bold underline" data-testid={`button-languages-quiz-${q.id}`}>
+                {(!q.audience?.supervisors || canSup) && <button type="button" onClick={() => setLangsFor({ id: q.id, title: q.title })} className="inline-flex min-h-9 items-center gap-1 text-sm font-bold underline" data-testid={`button-languages-quiz-${q.id}`}>
                   <Languages className="h-4 w-4" /> Languages
-                </button>
+                </button>}
               </div>
             </div>
           </StaggerItem>

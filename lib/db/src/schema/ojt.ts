@@ -1,4 +1,4 @@
-import { pgTable, serial, text, timestamp, integer, jsonb, uniqueIndex, doublePrecision } from "drizzle-orm/pg-core";
+import { boolean, index, pgTable, serial, text, timestamp, integer, jsonb, uniqueIndex, doublePrecision } from "drizzle-orm/pg-core";
 import { usersTable } from "./users";
 
 /** One OJT checklist sub-check. The id never changes, so ticks and scores stay attached when the text is edited. */
@@ -64,3 +64,18 @@ export const certificatesTable = pgTable("certificates", {
   quizScore: integer("quiz_score").notNull(),
   issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// Independent of day rows: both automatic and admin restarts delete those rows.
+export const ojtEvidenceTable = pgTable("ojt_evidence", {
+  id: text("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
+  attemptNumber: integer("attempt_number").notNull(),
+  dayNumber: integer("day_number").notNull(),
+  subcheckId: text("subcheck_id").notNull(),
+  label: text("label").notNull(),
+  name: text("name").notNull(),
+  contentType: text("content_type").notNull(),
+  size: integer("size").notNull(),
+  objectPath: text("object_path").notNull(),
+  ready: boolean("ready").notNull().default(false),
+}, t => [index("ojt_evidence_day").on(t.userId, t.attemptNumber, t.dayNumber)]);

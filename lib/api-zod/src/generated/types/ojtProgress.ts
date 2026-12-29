@@ -7,12 +7,15 @@
  */
 import type { Certificate } from './certificate';
 import type { OjtDayProgress } from './ojtDayProgress';
+import type { OjtEvidence } from './ojtEvidence';
 import type { OjtPastAttempt } from './ojtPastAttempt';
 import type { OjtScorecard } from './ojtScorecard';
 
 export interface OjtProgress {
   userId: number;
   days: OjtDayProgress[];
+  attemptNumber: number;
+  evidence: OjtEvidence[];
   approvedCount: number;
   /** Lowest day not yet approved (6 when all approved) */
   currentDay: number;

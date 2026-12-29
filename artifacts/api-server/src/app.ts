@@ -29,9 +29,13 @@ app.use(
     },
   }),
 );
-app.set("trust proxy", 1);
+// The workspace router adds loopback and private hops. Stop at the first
+// untrusted address from the right, not at a fixed depth or the leftmost header.
+app.set("trust proxy", ["loopback", "uniquelocal"]);
 app.use(cors({ credentials: true, origin: true }));
 app.use(cookieParser());
+app.use("/api/users/:userId/ojt/days/:dayNumber/checks", express.json({ limit: "32kb" }));
+app.use("/api/quizzes/:quizId/attempts", express.json({ limit: "8kb" }));
 app.use(express.json({ limit: "2mb" }));
 app.use(express.urlencoded({ extended: true }));
 

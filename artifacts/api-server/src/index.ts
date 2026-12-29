@@ -2,7 +2,8 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { ensureSeed } from "./lib/seed";
 import { startOverdueTimer } from "./lib/notify";
-import { resumePreviews } from "./lib/preview";
+import { startUploadCleanup } from "./lib/upload-cleanup";
+import { resumePreviews, queuePreviews } from "./lib/preview";
 import { resetStuckSaving } from "./lib/rig-media";
 import { flagPeopleWithoutPassword } from "./lib/passwords";
 import { checkSchemaAtStartup } from "./lib/schema-status";
@@ -40,6 +41,8 @@ app.listen(port, (err) => {
 
   logger.info({ port }, "Server listening");
   startOverdueTimer();
+  startUploadCleanup();
+  setInterval(queuePreviews, 60_000).unref();
   resumePreviews().catch((err) => logger.error({ err }, "Could not resume file conversions"));
   resetStuckSaving().catch((err) => logger.error({ err }, "Could not reset rig media uploads"));
 });

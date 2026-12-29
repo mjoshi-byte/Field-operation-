@@ -60,7 +60,7 @@ function startCheck(env: NodeJS.ProcessEnv = {}): {
   // Runs node directly (not the tsx CLI) so a signal sent to `child` reaches the script itself.
   const child = spawn(process.execPath, ["--import", "tsx", script], {
     cwd: pkgDir,
-    env: { ...process.env, DATABASE_URL: testUrl, ...env },
+    env: { ...process.env, DATABASE_URL: testUrl, PGAPPNAME: "drift-test-child", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   runningChecks.add(child);

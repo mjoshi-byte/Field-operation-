@@ -42,6 +42,11 @@ export interface User {
      * @nullable
      */
   icId?: number | null;
+  /**
+     * OJT trainer, independent of IC
+     * @nullable
+     */
+  trainerId?: number | null;
   /** Must choose a new password before using the app */
   mustChangePassword?: boolean;
   /** Whether a password is set (people list only) */

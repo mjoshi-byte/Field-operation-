@@ -14,7 +14,7 @@ export interface LibraryUploadInput {
   supervisorOnly?: boolean;
   /**
      * @minItems 1
-     * @maxItems 500
+     * @maxItems 20
      */
   files: LibraryUploadFile[];
 }

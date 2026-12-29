@@ -13,18 +13,22 @@ function encodeHeader(s: string) {
 const BATCH = 90;
 const VALID = /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[A-Za-z]{2,}$/;
 
+export const validEmail = (address: string) => VALID.test(address);
+
 /**
  * Sends an email from the connected Gmail account.
  * Recipients go in Bcc so people don't see each other's addresses; large lists are sent in batches.
  */
-export async function sendEmail(email: Email): Promise<void> {
+export async function sendEmail(email: Email, requireDelivery = false): Promise<void> {
   const to = [...new Set(email.to.map((e) => e.trim()).filter(Boolean))];
   const bad = to.filter((e) => !VALID.test(e));
   if (bad.length) logger.warn({ skipped: bad.length, subject: email.subject }, "Skipped invalid email addresses");
   const good = to.filter((e) => VALID.test(e));
+  if (requireDelivery && bad.length) throw new Error("Invalid recipient address");
   if (!good.length) return;
   // Emails are off until a Google account with Gmail is connected (user's choice, December 2026).
   if (!(await canSendEmail())) {
+    if (requireDelivery) throw new Error("Connect Gmail to send notification emails");
     logger.info({ subject: email.subject, recipients: good.length }, "Email skipped: emails are off (no Gmail connected)");
     return;
   }

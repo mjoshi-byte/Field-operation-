@@ -1,0 +1,64 @@
+@import 'tailwindcss';
+
+/* Font files live in public/fonts; faces are declared in components/video/kit.tsx so the URLs follow BASE_URL. */
+:root {
+  --color-primary: #1d5c54;
+  --color-secondary: #5b6f6c;
+  --color-accent: #d6f24b;
+  --color-bg-light: #f3f7ec;
+  --color-bg-dark: #0b2326;
+  --color-bg-muted: #d5e8e0;
+  --color-text-primary: #0b2326;
+  --color-text-secondary: #5b6f6c;
+  --color-text-muted: #8ba19c;
+  --color-text-inverse: #f3f7ec;
+  --color-success: #1d7a4f;
+  --color-warning: #f2b43a;
+  --color-error: #b93424;
+  --font-display: 'Anek Latin', 'Noto Sans', sans-serif;
+  --font-body: 'Anek Latin', 'Noto Sans', sans-serif;
+  --font-app: 'Hanken Grotesk', 'Noto Sans', sans-serif;
+}
+
+body {
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.video-media-frame {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  width: 100%;
+}
+
+.video-media-frame > :is(img, video) {
+  display: block;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  width: 100%;
+}
+
+.video-media-frame[data-media-fit='contain'] > :is(img, video) {
+  object-fit: contain;
+}
+
+.video-media-frame[data-media-position='top'] > :is(img, video) {
+  object-position: top;
+}
+
+.video-media-frame[data-media-position='right'] > :is(img, video) {
+  object-position: right;
+}
+
+.video-media-frame[data-media-position='bottom'] > :is(img, video) {
+  object-position: bottom;
+}
+
+.video-media-frame[data-media-position='left'] > :is(img, video) {
+  object-position: left;
+}

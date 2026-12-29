@@ -10,8 +10,12 @@ import type { QuizQuestionInput } from './quizQuestionInput';
 import type { QuizVersionInput } from './quizVersionInput';
 
 export interface QuizInput {
-  /** @minLength 1 */
+  /**
+     * @minLength 1
+     * @maxLength 300
+     */
   title: string;
+  /** @maxLength 10000 */
   description?: string;
   /**
      * @minimum 0
@@ -19,8 +23,12 @@ export interface QuizInput {
      */
   passMark: number;
   allowRetake: boolean;
-  /** @minItems 1 */
+  /**
+     * @minItems 1
+     * @maxItems 200
+     */
   questions: QuizQuestionInput[];
+  /** @maxItems 4 */
   versions?: QuizVersionInput[];
   audience?: Audience;
   actorId: number;

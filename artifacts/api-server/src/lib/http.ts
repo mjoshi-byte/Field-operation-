@@ -18,9 +18,29 @@ export function intParam(req: Request, name: string): number {
   return v;
 }
 
-export function parseBody<T>(schema: { safeParse: (v: unknown) => { success: true; data: T } | { success: false; error: { message: string } } }, body: unknown): T {
+// Zod validates every element even when an array exceeds maxItems. Bound
+// both individual arrays and the total work across nested objects first.
+const arrayLimits = new Map([["checked", 512], ["answers", 200], ["questions", 200], ["options", 16], ["versions", 4]]);
+function checkComplexity(body: unknown) {
+  let remaining = 12000;
+  function visit(value: unknown, key: string, depth: number) {
+    if (--remaining < 0 || depth > 16) throw new HttpError(413, "Request is too complex.");
+    if (Array.isArray(value)) {
+      if (value.length > (arrayLimits.get(key) ?? 2000)) throw new HttpError(413, "Too many items in request.");
+      for (const item of value) visit(item, "", depth + 1);
+    } else if (value && typeof value === "object") {
+      for (const name in value) {
+        if (Object.hasOwn(value, name)) visit((value as Record<string, unknown>)[name], name, depth + 1);
+      }
+    }
+  }
+  visit(body, "", 0);
+}
+
+export function parseBody<T>(schema: { safeParse: (v: unknown) => { success: true; data: T } | { success: false } }, body: unknown): T {
+  checkComplexity(body);
   const r = schema.safeParse(body);
-  if (!r.success) throw new HttpError(400, r.error.message);
+  if (!r.success) throw new HttpError(400, "Invalid request. Check the fields and try again.");
   return r.data;
 }
 

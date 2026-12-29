@@ -6,13 +6,13 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { OjtPastAttemptDaysItem } from './ojtPastAttemptDaysItem';
-import type { OjtResult } from './ojtResult';
+import type { OjtPastAttemptResult } from './ojtPastAttemptResult';
 
 export interface OjtPastAttempt {
   id: number;
   attemptNumber: number;
   averagePercent: number;
-  result: OjtResult;
+  result: OjtPastAttemptResult;
   createdAt: Date;
   days: OjtPastAttemptDaysItem[];
 }

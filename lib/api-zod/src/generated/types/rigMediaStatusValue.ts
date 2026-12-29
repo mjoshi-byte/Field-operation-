@@ -14,4 +14,5 @@ export const RigMediaStatusValue = {
   saving: 'saving',
   approved: 'approved',
   rejected: 'rejected',
+  expired: 'expired',
 } as const;

@@ -1,10 +1,16 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import crypto from "crypto";
-import { sql, eq, and, gte, isNull, desc } from "drizzle-orm";
-import { db, usersTable, loginCodesTable } from "@workspace/db";
-import { sendEmail } from "../lib/email";
+import { loginHandler } from "../lib/login-gate";
+import { checkLogin } from "../lib/login-limit";
+import { setTimeout as delay } from "node:timers/promises";
+import { loginMailReady } from "../lib/google";
+import { logger } from "../lib/logger";
+import { randomInt } from "node:crypto";
+import { EmailLoginBody, EmailLoginResponse } from "@workspace/api-zod";
+import { sendEmail, validEmail } from "../lib/email";
+import { and, desc, gt, isNull, lte, sql, eq } from "drizzle-orm";
+import { db, loginCodesTable as codes, usersTable, userPasswordsTable, activityTable, ojtAttendanceTable } from "@workspace/db";
 import { clearSession, createSession, getSessionId, SESSION_COOKIE, SESSION_TTL } from "../lib/auth";
-import { burnTime, checkNewPassword, endSessions, getPasswordHash, setPassword, verifyPassword } from "../lib/passwords";
+import { hashPassword, burnTime, checkNewPassword, endSessions, getPasswordHash, setPassword, verifyPassword } from "../lib/passwords";
 import { logActivity } from "../lib/http";
 
 const router: IRouter = Router();
@@ -13,167 +19,148 @@ const router: IRouter = Router();
 const cookieOpts = (maxAge: number) => ({ httpOnly: true, secure: true, sameSite: "lax" as const, path: "/", maxAge });
 
 function getSafeReturnTo(value: unknown): string {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return "/";
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || /[\\\x00-\x1f\x7f]/.test(value)) return "/";
   return value;
 }
 
 
 router.get("/auth/me", (req: Request, res: Response) => {
   // Someone signed in with Google doesn't need to choose a password.
-  // Nobody is asked to choose a password any more (email-only sign-in, December 2026).
   const me = req.me ? { ...req.me, mustChangePassword: false } : req.me;
   res.json({ user: me ?? null });
 });
 
-// ---- Email code sign-in: works for anyone on the People list, no outside account needed ----
-
-const CODE_TTL_MS = 10 * 60 * 1000;
-const RESEND_GAP_MS = 60 * 1000;
-const MAX_CODES_PER_HOUR = 5;
-const MAX_ATTEMPTS = 5;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function hashCode(email: string, code: string) {
-  return crypto.createHmac("sha256", process.env.SESSION_SECRET ?? "").update(`${email}:${code}`).digest("hex");
-}
 
 function readEmail(v: unknown) {
   return typeof v === "string" ? v.trim().toLowerCase() : "";
 }
 
-router.post("/auth/email-code", async (req: Request, res: Response) => {
-  const email = readEmail(req.body?.email);
-  if (!EMAIL_RE.test(email) || email.length > 200) {
-    res.status(400).json({ error: "Enter a valid email address" });
-    return;
-  }
-  const sent = { status: "sent", message: "A 6-digit code is on its way. It works for 10 minutes." };
-  const [person] = await db.select({ id: usersTable.id, name: usersTable.name, role: usersTable.role }).from(usersTable).where(sql`lower(${usersTable.email}) = ${email}`);
-  if (person?.role === "qa") {
-    // QA people never get emails. **Why:** the user asked for this.
-    res.status(403).json({ error: "Codes by email aren't available for QA. Sign in with your password, or ask your admin for a new one." });
-    return;
-  }
-  if (!person) {
-    req.log.info("Email code requested for an email not on the people list");
-    res.status(403).json({ error: "This email isn't on the list. Ask your admin to add you on the People page, then try again." });
-    return;
-  }
-  const recent = await db
-    .select()
-    .from(loginCodesTable)
-    .where(and(eq(loginCodesTable.email, email), gte(loginCodesTable.createdAt, new Date(Date.now() - 60 * 60 * 1000))))
-    .orderBy(desc(loginCodesTable.createdAt));
-  if (recent[0] && Date.now() - recent[0].createdAt.getTime() < RESEND_GAP_MS) {
-    res.status(429).json({ error: "A code was just sent. Wait a minute before asking for another." });
-    return;
-  }
-  if (recent.length >= MAX_CODES_PER_HOUR) {
-    res.status(429).json({ error: "Too many codes asked for. Try again in an hour." });
-    return;
-  }
-  const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, "0");
-  // Older unused codes stop working once a new one is sent.
-  await db.update(loginCodesTable).set({ usedAt: new Date() }).where(and(eq(loginCodesTable.email, email), isNull(loginCodesTable.usedAt)));
-  await db.insert(loginCodesTable).values({ email, codeHash: hashCode(email, code), expiresAt: new Date(Date.now() + CODE_TTL_MS) });
-  try {
-    await sendEmail({
-      to: [email],
-      subject: `${code} is your FO Training sign-in code`,
-      html: `<div style="font-family:Arial,sans-serif;font-size:16px;color:#111">
-        <p>Hi ${person.name.replace(/[<>&"]/g, "")},</p>
-        <p>Your sign-in code for FO Training &amp; OJT is:</p>
-        <p style="font-size:32px;font-weight:bold;letter-spacing:6px;margin:16px 0">${code}</p>
-        <p>It works for 10 minutes. If you didn't ask for it, you can ignore this email.</p></div>`,
-    });
-  } catch {
-    res.status(502).json({ error: "We couldn't send the email right now. Please try again in a minute." });
-    return;
-  }
-  res.json(sent);
-});
-
-// Email + password sign-in. Limited per device (20 tries / 10 min) and per email (10 wrong passwords / 15 min).
-const ipTries = new Map<string, number[]>();
-const emailFails = new Map<string, number[]>();
-const recent = (m: Map<string, number[]>, k: string, windowMs: number) => (m.get(k) ?? []).filter((t) => Date.now() - t < windowMs);
 const WRONG = "That email or password is wrong. Check both and try again.";
 
-router.post("/auth/password-login", async (req: Request, res: Response) => {
-  const ip = req.ip ?? "unknown";
-  const tries = recent(ipTries, ip, 10 * 60 * 1000);
-  if (tries.length >= 20) {
-    res.status(429).json({ error: "Too many tries. Wait 10 minutes and try again." });
-    return;
-  }
-  tries.push(Date.now());
-  ipTries.set(ip, tries);
+// Only listed mailboxes receive mail. Keep requests open for the same window
+// regardless of delivery, without relying on background work after the response.
+async function deliverCode(email: string) {
+  const pin = randomInt(10000000, 100000000).toString();
+  const codeHash = await hashPassword(pin);
+  await sendEmail({
+    to: [email], subject: "Instawork Learn sign-in code",
+    html: `<p>Your sign-in code is <strong>${pin}</strong>. It expires in 10 minutes.</p><p>Never share this code. If you didn't request it, ignore this email.</p>`,
+  }, true);
+  await db.transaction(async tx => {
+    await tx.delete(codes).where(lte(codes.expiresAt, sql`now()`));
+    await tx.insert(codes).values({ email, codeHash, expiresAt: sql`now() + interval '10 minutes'` });
+  });
+}
+
+router.post("/auth/password-login", loginHandler(async (req, res) => {
   const email = readEmail(req.body?.email);
   const password = typeof req.body?.password === "string" ? req.body.password : "";
-  if (!EMAIL_RE.test(email) || email.length > 200 || !password || password.length > 200) {
+  if (email.length > 200 || !EMAIL_RE.test(email) || !password || password.length > 200) {
     res.status(400).json({ error: "Enter your email and password" });
     return;
   }
-  const fails = recent(emailFails, email, 15 * 60 * 1000);
-  if (fails.length >= 10) {
-    res.status(429).json({ error: "Too many wrong passwords for this email. Wait 15 minutes, or ask your admin to reset it." });
+  const result = await checkLogin<typeof usersTable.$inferSelect | null>("password", req.ip ?? "unknown", email, async () => {
+    const [person] = await db.select().from(usersTable).where(sql`lower(${usersTable.email}) = ${email}`);
+    const [stored] = person ? await db.select().from(userPasswordsTable).where(eq(userPasswordsTable.userId, person.id)) : [];
+    const ok = stored ? await verifyPassword(password, stored.hash) : (await burnTime(password), false);
+    return { success: !!person && ok, value: ok ? person : null };
+  });
+  if (result.limited) {
+    res.status(429).json({ error: result.minutes ? `Too many sign-in attempts. Wait ${result.minutes} minutes and try again.` : "Sign-in is busy. Please try again shortly." });
     return;
   }
-  const [person] = await db.select().from(usersTable).where(sql`lower(${usersTable.email}) = ${email}`);
-  const hash = person ? await getPasswordHash(person.id) : null;
-  if (person && !hash) {
-    res.status(400).json({ error: "You don't have a password yet. Ask your admin for one, or use \"Get a code by email\" below.", code: "no_password" });
-    return;
-  }
-  const ok = hash ? await verifyPassword(password, hash) : (await burnTime(password), false);
-  if (!person || !ok) {
-    fails.push(Date.now());
-    emailFails.set(email, fails);
+  const person = result.value;
+  if (!person) {
     res.status(401).json({ error: WRONG });
     return;
   }
-  emailFails.delete(email);
   await startSession(res, person, "password");
   res.json({ user: { ...person } });
-});
+}));
 
-/**
- * Email-only sign-in: anyone on the People list (every role, admins too) gets in by typing their email.
- * No code, no password, no email sent. **Why:** the user chose this (December 2026) after sign-in emails stopped
- * working; they accepted that anyone who knows an email on the list can sign in as that person.
- */
-router.post("/auth/email-login", async (req: Request, res: Response) => {
-  const ip = req.ip ?? "unknown";
-  const tries = recent(ipTries, ip, 10 * 60 * 1000);
-  if (tries.length >= 20) {
-    res.status(429).json({ error: "Too many tries. Wait 10 minutes and try again." });
-    return;
-  }
-  tries.push(Date.now());
-  ipTries.set(ip, tries);
-  const email = readEmail(req.body?.email);
-  if (!EMAIL_RE.test(email) || email.length > 200) {
+router.post("/auth/email-login", loginHandler(async (req, res) => {
+  const parsed = EmailLoginBody.safeParse(req.body);
+  const email = parsed.success ? readEmail(parsed.data.email) : "";
+  if (!parsed.success || email.length > 200 || !validEmail(email) || /[()\\:\x00-\x1f\x7f]/.test(email)) {
     res.status(400).json({ error: "Enter a valid email address" });
     return;
   }
-  const [person] = await db.select().from(usersTable).where(sql`lower(${usersTable.email}) = ${email}`);
-  if (!person) {
-    res.status(403).json({ error: "This email isn't on the list. Ask your admin to add you on the People page, then try again." });
+  const ip = req.ip ?? "unknown";
+  const { code } = parsed.data;
+  if (code === undefined) {
+    const quota = await checkLogin("send-code", ip, email, async () => {
+      const [person] = await db.select({ id: usersTable.id }).from(usersTable).where(sql`lower(${usersTable.email}) = ${email}`);
+      return { success: true, value: !!person };
+    });
+    if (quota.limited) {
+      res.status(429).json({ error: quota.minutes ? "Too many code requests. Wait 10 minutes and try again." : "Sign-in is busy. Please try again shortly." });
+      return;
+    }
+    if (!(await loginMailReady())) {
+      res.status(503).json({ error: "Email sign-in is unavailable. Use Google sign-in or ask your admin to connect Gmail." });
+      return;
+    }
+    const window = delay(4000);
+    if (quota.value) {
+      try {
+        await deliverCode(email);
+      } catch {
+        logger.warn("Sign-in email delivery failed. Check Gmail and database availability.");
+      }
+    }
+    await window;
+    res.json(EmailLoginResponse.parse({ status: "code_sent" }));
     return;
   }
-  await startSession(res, person, "email");
-  res.json({ user: { ...person, mustChangePassword: false } });
-});
 
-export async function startSession(res: Response, person: typeof usersTable.$inferSelect, method: "password" | "code" | "email" | "google") {
-  const first = !person.lastSignInAt;
-  await db.update(usersTable).set({ lastSignInAt: new Date(), lastActiveAt: new Date() }).where(eq(usersTable.id, person.id));
-  if (first) await logActivity(person.name, "first_sign_in", `${person.name} signed in for the first time`);
-  const sid = await createSession({ userId: person.id, method });
+  const verificationWindow = delay(250);
+  const result = await checkLogin("email", ip, email, async () => {
+    const denied = { success: false, value: null };
+    const [latest] = await db.select().from(codes).where(eq(codes.email, email))
+      .orderBy(desc(codes.id)).limit(1);
+    if (!/^\d{8}$/.test(code)) return denied;
+    if (!latest || latest.usedAt || latest.attempts >= 5) {
+      await burnTime(code);
+      return denied;
+    }
+    const matches = await verifyPassword(code, latest.codeHash);
+    const [updated] = await db.transaction(tx => tx.update(codes).set(matches ? { usedAt: sql`statement_timestamp()` } : { attempts: sql`${codes.attempts} + 1` })
+      .where(and(eq(codes.id, latest.id), isNull(codes.usedAt), sql`${codes.attempts} < 5`, sql`${codes.id} = (select max(id) from login_codes where email = ${email})`, gt(codes.expiresAt, sql`statement_timestamp()`))).returning({ id: codes.id }));
+    if (!updated || !matches) return denied;
+    const [person] = await db.select().from(usersTable).where(sql`lower(${usersTable.email}) = ${email}`);
+    return person ? { success: true, value: person } : denied;
+  });
+  if (result.limited) {
+    res.status(429).json({ error: result.minutes ? `Too many failed tries. Wait ${result.minutes} minutes and try again.` : "Sign-in is busy. Please try again shortly." });
+    return;
+  }
+  await verificationWindow;
+  if (!result.value) {
+    res.status(401).json({ error: "Couldn't sign in. Check your latest code and email, or ask your admin for access." });
+    return;
+  }
+  await startSession(res, result.value, "code");
+  res.json(EmailLoginResponse.parse({ status: "signed_in" }));
+}));
+
+export async function startSession(res: Response, person: typeof usersTable.$inferSelect, method: "password" | "code" | "google") {
+  const sid = await db.transaction(async (tx) => {
+    const now = new Date();
+    const [current] = await tx.update(usersTable).set({ lastSignInAt: now, lastActiveAt: now })
+      .where(and(eq(usersTable.id, person.id), sql`${usersTable.email} = ${person.email}`)).returning({ role: usersTable.role, stage: usersTable.stage });
+    if (!current) throw new Error("Account no longer available");
+    if (current.role === "fo" && current.stage === "ojt") {
+      const day = now.toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
+      await tx.insert(ojtAttendanceTable).values({ userId: person.id, day, firstLoginAt: now }).onConflictDoNothing();
+    }
+    if (!person.lastSignInAt) await tx.insert(activityTable).values({ actorName: person.name, action: "first_sign_in", summary: `${person.name} signed in for the first time` });
+    return createSession({ userId: person.id, method }, tx);
+  });
   res.cookie(SESSION_COOKIE, sid, cookieOpts(SESSION_TTL));
 }
 
-// Choose a new password. Someone on a temporary password (or signed in by email code) doesn't need the old one.
+// Choose a new password. Someone on a temporary password doesn't need the old one.
 router.post("/auth/change-password", async (req: Request, res: Response) => {
   const me = req.me!;
   const next = checkNewPassword(req.body?.newPassword);
@@ -194,44 +181,6 @@ router.post("/auth/change-password", async (req: Request, res: Response) => {
   await endSessions(me.id, getSessionId(req));
   await logActivity(me.name, "password_changed", `${me.name} set a new password`);
   res.json({ status: "ok" });
-});
-
-router.post("/auth/email-code/verify", async (req: Request, res: Response) => {
-  const email = readEmail(req.body?.email);
-  const code = typeof req.body?.code === "string" ? req.body.code.replace(/\D/g, "") : "";
-  const wrong = () => res.status(400).json({ error: "That code is wrong or has expired. Check the email or ask for a new code." });
-  if (!email || code.length !== 6) {
-    wrong();
-    return;
-  }
-  const [row] = await db
-    .select()
-    .from(loginCodesTable)
-    .where(and(eq(loginCodesTable.email, email), isNull(loginCodesTable.usedAt)))
-    .orderBy(desc(loginCodesTable.createdAt))
-    .limit(1);
-  if (!row || row.expiresAt < new Date() || row.attempts >= MAX_ATTEMPTS) {
-    wrong();
-    return;
-  }
-  const ok = crypto.timingSafeEqual(Buffer.from(row.codeHash), Buffer.from(hashCode(email, code)));
-  if (!ok) {
-    const attempts = row.attempts + 1;
-    await db.update(loginCodesTable).set({ attempts, usedAt: attempts >= MAX_ATTEMPTS ? new Date() : null }).where(eq(loginCodesTable.id, row.id));
-    if (attempts >= MAX_ATTEMPTS) res.status(400).json({ error: "Too many wrong tries. Ask for a new code." });
-    else wrong();
-    return;
-  }
-  await db.update(loginCodesTable).set({ usedAt: new Date() }).where(eq(loginCodesTable.id, row.id));
-  const [person] = await db.select().from(usersTable).where(sql`lower(${usersTable.email}) = ${email}`);
-  if (!person) {
-    wrong();
-    return;
-  }
-  // A code proves they own the email; they then choose a (new) password before using the app.
-  await db.update(usersTable).set({ mustChangePassword: true }).where(eq(usersTable.id, person.id));
-  await startSession(res, person, "code");
-  res.json({ user: { ...person, mustChangePassword: true } });
 });
 
 router.get("/logout", async (req: Request, res: Response) => {

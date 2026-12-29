@@ -10,7 +10,13 @@ if (!process.env.DATABASE_URL) {
   );
 }
 
-export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+export const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 10,
+  connectionTimeoutMillis: 5000,
+  lock_timeout: 3000,
+  statement_timeout: 30000,
+});
 export const db = drizzle(pool, { schema });
 
 export * from "./schema";

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getGetMeQueryKey } from "@workspace/api-client-react";
+import { getGetMeQueryKey, type EmailLogin200 } from "@workspace/api-client-react";
 import { motion } from "framer-motion";
 import { useLocation } from "wouter";
 import { LogIn, ShieldAlert } from "lucide-react";
@@ -26,14 +26,14 @@ function useNotice() {
   }, []);
 }
 
-export default function SignIn() {
+export default function SignIn({ destination }: { destination?: string }) {
   const { user } = useSession();
   const [, nav] = useLocation();
   const notice = useNotice();
 
   useEffect(() => {
-    if (user) nav(user.role === "fo" ? "/fo" : "/staff");
-  }, [user, nav]);
+    if (user && !destination) nav(user.role === "fo" ? "/fo" : "/staff");
+  }, [user, nav, destination]);
 
   return (
     <div className="min-h-[100dvh] lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
@@ -69,7 +69,7 @@ export default function SignIn() {
             </div>
           )}
 
-          <GoogleButton />
+          <GoogleButton destination={destination} />
           <SignInForm />
 
           <div className="mt-6 border-t-2 border-foreground/15 pt-4 text-sm text-muted-foreground">
@@ -82,7 +82,7 @@ export default function SignIn() {
 }
 
 /** Shown only when the server has Google sign-in keys. Goes through Google, then back here. */
-function GoogleButton() {
+function GoogleButton({ destination }: { destination?: string }) {
   const [on, setOn] = useState(false);
   useEffect(() => {
     fetch(`${import.meta.env.BASE_URL}api/auth/options`, { credentials: "include" })
@@ -93,7 +93,7 @@ function GoogleButton() {
   if (!on) return null;
   return (
     <div className="mt-6">
-      <a href={`${import.meta.env.BASE_URL}api/auth/google`} className="flex h-14 w-full items-center justify-center gap-3 rounded-xl border-2 border-foreground bg-card text-lg font-bold transition hover:bg-accent/30 focus:outline-none focus:ring-4 focus:ring-accent/50" data-testid="button-sign-in-google">
+      <a href={`${import.meta.env.BASE_URL}api/auth/google${destination ? `?returnTo=${encodeURIComponent(destination)}` : ""}`} className="flex h-14 w-full items-center justify-center gap-3 rounded-xl border-2 border-foreground bg-card text-lg font-bold transition hover:bg-accent/30 focus:outline-none focus:ring-4 focus:ring-accent/50" data-testid="button-sign-in-google">
         <FcGoogle className="h-6 w-6" /> Continue with Google
       </a>
       <div className="mt-5 flex items-center gap-3 text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
@@ -106,10 +106,10 @@ function GoogleButton() {
 const inputCls = "h-14 w-full rounded-xl border-2 border-foreground bg-card px-4 text-lg outline-none focus:ring-4 focus:ring-accent/50";
 const labelCls = "block font-bold";
 
-/** Email only: anyone on the People list signs in by typing their email. No password, no code, no email sent. */
 function SignInForm() {
   const qc = useQueryClient();
   const [email, setEmail] = useState("");
+  const [code, setCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -117,8 +117,12 @@ function SignInForm() {
     e.preventDefault();
     setError(""); setBusy(true);
     try {
-      await apiPost("auth/email-login", { email });
-      await qc.invalidateQueries({ queryKey: getGetMeQueryKey() });
+      const result = await apiPost<EmailLogin200>("auth/email-login", { email, code: code ?? undefined });
+      if (result.status === "code_sent") {
+        setCode("");
+      } else {
+        await qc.invalidateQueries({ queryKey: getGetMeQueryKey() });
+      }
     } catch (er) {
       setError((er as Error).message);
     } finally {
@@ -129,10 +133,18 @@ function SignInForm() {
   return (
     <form onSubmit={signIn} className="mt-6 space-y-3">
       <label className={labelCls} htmlFor="signin-email">Email</label>
-      <input id="signin-email" type="email" autoComplete="username" inputMode="email" required className={inputCls} value={email}
+      <input id="signin-email" type="email" autoComplete="username" inputMode="email" required readOnly={busy || code !== null} className={inputCls} value={email}
         onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" data-testid="input-signin-email" />
-      <Btn type="submit" variant="accent" size="lg" className="w-full" disabled={busy || !email.trim()} testId="button-sign-in">
-        <LogIn className="h-5 w-5" /> {busy ? "Signing in..." : "Sign in"}
+      {code !== null && <>
+        <p role="status" className="text-sm">If your email is on the People list, check your inbox for an 8-digit code. It expires in 10 minutes. If it doesn’t arrive, try Google or ask your admin to check Gmail.</p>
+        <label className={labelCls} htmlFor="signin-code">Sign-in code</label>
+        <input id="signin-code" autoFocus inputMode="numeric" autoComplete="one-time-code" required
+          className={inputCls} value={code} onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 8))} />
+        <button type="button" className="text-sm font-bold underline" disabled={busy}
+          onClick={() => { setCode(null); setError(""); }}>Change email or request another code</button>
+      </>}
+      <Btn type="submit" variant="accent" size="lg" className="w-full" disabled={busy || !email.trim() || (code !== null && code.length !== 8)} testId="button-sign-in">
+        <LogIn className="h-5 w-5" /> {code === null ? (busy ? "Sending..." : "Send sign-in code") : (busy ? "Signing in..." : "Sign in")}
       </Btn>
       {error && <p className="rounded-xl border-2 border-destructive bg-destructive/10 p-3 text-sm font-bold" role="alert" data-testid="text-signin-error">{error}</p>}
     </form>

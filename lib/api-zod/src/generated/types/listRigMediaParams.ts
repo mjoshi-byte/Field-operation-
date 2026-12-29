@@ -8,6 +8,11 @@
 import type { ListRigMediaStatus } from './listRigMediaStatus';
 
 export type ListRigMediaParams = {
+  /**
+   * Skip this many matching submissions
+   * @minimum 0
+   */
+  offset?: number;
   city?: string;
   status?: ListRigMediaStatus;
   date?: string;

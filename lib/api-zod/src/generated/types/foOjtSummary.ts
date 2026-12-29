@@ -10,6 +10,8 @@ import type { OjtResult } from './ojtResult';
 import type { Stage } from './stage';
 
 export interface FoOjtSummary {
+  /** First successful sign-in per OJT calendar day in India, newest first */
+  ojtLogins: Date[];
   userId: number;
   name: string;
   city: string;
@@ -30,6 +32,11 @@ export interface FoOjtSummary {
      * @nullable
      */
   icName: string | null;
+  /**
+     * Active OJT trainer
+     * @nullable
+     */
+  trainerName?: string | null;
   /** @nullable */
   lastSignInAt: Date | null;
   /**

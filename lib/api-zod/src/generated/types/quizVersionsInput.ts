@@ -8,5 +8,6 @@
 import type { QuizVersionInput } from './quizVersionInput';
 
 export interface QuizVersionsInput {
+  /** @maxItems 4 */
   versions: QuizVersionInput[];
 }

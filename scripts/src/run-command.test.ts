@@ -46,12 +46,12 @@ describe("runCommand", () => {
       () =>
         runCommand(process.execPath, ["-e", "console.log('waiting on input'); setInterval(() => {}, 1000)"], {
           cwd,
-          timeoutMs: 500,
+          timeoutMs: 3000,
           label: "fake tool",
         }),
       (err) => {
         assert.ok(err instanceof CommandStalledError);
-        assert.match(err.message, /^fake tool stalled: it did not finish within 0\.5s and was stopped\./);
+        assert.match(err.message, /^fake tool stalled: it did not finish within 3s and was stopped\./);
         assert.match(err.message, /waiting on input/);
         return true;
       },

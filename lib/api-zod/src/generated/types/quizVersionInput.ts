@@ -10,9 +10,16 @@ import type { VersionLanguage } from './versionLanguage';
 
 export interface QuizVersionInput {
   language: VersionLanguage;
-  /** @minLength 1 */
+  /**
+     * @minLength 1
+     * @maxLength 300
+     */
   title: string;
+  /** @maxLength 10000 */
   description?: string;
-  /** @minItems 1 */
+  /**
+     * @minItems 1
+     * @maxItems 200
+     */
   questions: QuizQuestionInput[];
 }

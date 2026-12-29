@@ -14,4 +14,14 @@ export interface ReviewQueueItem {
   dayTitle: string;
   submittedAt: Date;
   redoCount: number;
+  /**
+     * Saved photos for this day in the current OJT attempt
+     * @minimum 0
+     */
+  photoCount: number;
+  /**
+     * Saved videos for this day in the current OJT attempt
+     * @minimum 0
+     */
+  videoCount: number;
 }

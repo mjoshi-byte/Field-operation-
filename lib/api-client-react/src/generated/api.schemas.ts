@@ -5,6 +5,67 @@
  * FO Training & OJT API
  * OpenAPI spec version: 0.1.0
  */
+export interface EmailSignIn {
+  email: string;
+  code?: string;
+}
+
+export type AttendanceCorrectionStatus = typeof AttendanceCorrectionStatus[keyof typeof AttendanceCorrectionStatus];
+
+
+export const AttendanceCorrectionStatus = {
+  Present: 'Present',
+  Absent: 'Absent',
+  Leave: 'Leave',
+  Half_day: 'Half day',
+  Weekly_off: 'Weekly off',
+  auto: 'auto',
+} as const;
+
+export type Stage = typeof Stage[keyof typeof Stage];
+
+
+export const Stage = {
+  ojt: 'ojt',
+  production: 'production',
+} as const;
+
+export interface AttendanceCorrection {
+  /** @minimum 1 */
+  userId: number;
+  day: string;
+  stage: Stage;
+  status: AttendanceCorrectionStatus;
+  /**
+     * @minLength 1
+     * @maxLength 300
+     */
+  reason: string;
+}
+
+export interface AttendanceChange {
+  editor: string;
+  time: string;
+  status: string;
+  reason: string;
+}
+
+export interface AttendanceRecord {
+  userId: number;
+  name: string;
+  foCode: string;
+  city: string;
+  status: string;
+  evidence: string;
+  manual: boolean;
+  history: AttendanceChange[];
+}
+
+export interface AttendanceReport {
+  canEdit: boolean;
+  records: AttendanceRecord[];
+}
+
 export type RigShift = typeof RigShift[keyof typeof RigShift];
 
 
@@ -21,6 +82,7 @@ export const RigMediaStatusValue = {
   saving: 'saving',
   approved: 'approved',
   rejected: 'rejected',
+  expired: 'expired',
 } as const;
 
 export type RigMediaTypeKind = typeof RigMediaTypeKind[keyof typeof RigMediaTypeKind];
@@ -42,17 +104,41 @@ export interface RigCity {
   driveFolderUrl: string;
 }
 
+export interface RigDriveSelection {
+  /** @minLength 1 */
+  city?: string;
+  /** Check every configured city instead of specifying a city */
+  allCities?: boolean;
+}
+
+export type RigCityAccessStatus = typeof RigCityAccessStatus[keyof typeof RigCityAccessStatus];
+
+
+export const RigCityAccessStatus = {
+  writable: 'writable',
+  denied: 'denied',
+  unavailable: 'unavailable',
+  reconnect: 'reconnect',
+} as const;
+
+export interface RigCityAccess {
+  city: string;
+  status: RigCityAccessStatus;
+}
+
 /**
- * IC names to suggest per city (Bangalore = fixed list; other cities = names used before)
+ * Active supervisor names for FO uploads; staff filters also include historical names
  */
 export type RigMediaConfigIcNames = {[key: string]: string[]};
 
 export interface RigMediaConfig {
+  /** Verified reviewer Drive account for this session only */
+  reviewerDriveEmail?: string;
   cities: RigCity[];
   /** The Drive folder holding every city folder */
   driveRootUrl: string;
   bangaloreIcNames: string[];
-  /** IC names to suggest per city (Bangalore = fixed list; other cities = names used before) */
+  /** Active supervisor names for FO uploads; staff filters also include historical names */
   icNames: RigMediaConfigIcNames;
   mediaTypes: RigMediaType[];
   maxVideoBytes: number;
@@ -63,11 +149,18 @@ export interface RigMediaConfig {
 }
 
 export interface RigMediaUploadUrlRequest {
+  /** @maxLength 128 */
+  city?: string;
+  /** @maxLength 32 */
+  icNumber?: string;
+  /** @minLength 1 */
+  icName: string;
   mediaType: string;
   /** @minLength 1 */
   name: string;
   /** @minimum 1 */
   size: number;
+  resumable?: boolean;
   contentType: string;
 }
 
@@ -75,8 +168,8 @@ export interface RigMediaInput {
   city: string;
   shift: RigShift;
   icNumber: string;
-  /** @nullable */
-  icName?: string | null;
+  /** @minLength 1 */
+  icName: string;
   mediaType: string;
   objectPath: string;
   /** @minLength 1 */
@@ -289,14 +382,6 @@ export const Role = {
   fo: 'fo',
 } as const;
 
-export type Stage = typeof Stage[keyof typeof Stage];
-
-
-export const Stage = {
-  ojt: 'ojt',
-  production: 'production',
-} as const;
-
 export type FoStatus = typeof FoStatus[keyof typeof FoStatus];
 
 
@@ -322,8 +407,14 @@ export const Language = {
  */
 export interface Audience {
   all: boolean;
+  /** @maxItems 2000 */
   userIds: number[];
+  /** @maxItems 2000 */
   icIds: number[];
+  /**
+     * @maxItems 2000
+     * @items.maxLength 128
+     */
   cities: string[];
   /** When set (and all=false), the item goes to every FO in this stage at publish time; picked FOs/ICs/cities are ignored. */
   stage?: Stage | null;
@@ -376,6 +467,11 @@ export interface User {
      * @nullable
      */
   icId?: number | null;
+  /**
+     * OJT trainer, independent of IC
+     * @nullable
+     */
+  trainerId?: number | null;
   /** Must choose a new password before using the app */
   mustChangePassword?: boolean;
   /** Whether a password is set (people list only) */
@@ -430,6 +526,11 @@ export interface UserInput {
      * @nullable
      */
   icId?: number | null;
+  /**
+     * Active OJT trainer (admin only)
+     * @nullable
+     */
+  trainerId?: number | null;
   actorId: number;
 }
 
@@ -518,13 +619,33 @@ export interface UserUpdate {
      * @nullable
      */
   icId?: number | null;
+  /**
+     * Active OJT trainer; null to clear
+     * @nullable
+     */
+  trainerId?: number | null;
 }
 
 export interface MeResponse {
   user: User | null;
 }
 
+/**
+ * Required when returning to OJT
+ */
+export type StageChangeReturnMode = typeof StageChangeReturnMode[keyof typeof StageChangeReturnMode];
+
+
+export const StageChangeReturnMode = {
+  resume: 'resume',
+  restart: 'restart',
+} as const;
+
 export interface StageChange {
+  /** Explicit admin confirmation to waive Production requirements */
+  adminOverride?: boolean;
+  /** Required when returning to OJT */
+  returnMode?: StageChangeReturnMode;
   stage: Stage;
   actorId: number;
 }
@@ -587,6 +708,16 @@ export interface OjtScorecard {
   scoredDays: number;
 }
 
+export type OjtPastAttemptResult = typeof OjtPastAttemptResult[keyof typeof OjtPastAttemptResult];
+
+
+export const OjtPastAttemptResult = {
+  pass: 'pass',
+  retraining: 'retraining',
+  fail: 'fail',
+  admin_restart: 'admin_restart',
+} as const;
+
 export type OjtPastAttemptDaysItem = {
   dayNumber: number;
   title: string;
@@ -598,7 +729,7 @@ export interface OjtPastAttempt {
   id: number;
   attemptNumber: number;
   averagePercent: number;
-  result: OjtResult;
+  result: OjtPastAttemptResult;
   createdAt: string;
   days: OjtPastAttemptDaysItem[];
 }
@@ -659,6 +790,38 @@ export interface OjtDayProgress {
   reviewerName?: string | null;
 }
 
+export interface OjtEvidenceInput {
+  id: string;
+  /** @minimum 1 */
+  attemptNumber: number;
+  /**
+     * @minimum 1
+     * @maximum 5
+     */
+  dayNumber: number;
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  subcheckId: string;
+  /**
+     * @minLength 1
+     * @maxLength 255
+     */
+  name: string;
+  contentType: string;
+  /**
+     * @minimum 1
+     * @maximum 524288000
+     */
+  size: number;
+}
+
+export type OjtEvidence = OjtEvidenceInput & {
+  label: string;
+  ready: boolean;
+};
+
 export interface Certificate {
   id: number;
   certificateNumber: string;
@@ -673,6 +836,8 @@ export interface Certificate {
 export interface OjtProgress {
   userId: number;
   days: OjtDayProgress[];
+  attemptNumber: number;
+  evidence: OjtEvidence[];
   approvedCount: number;
   /** Lowest day not yet approved (6 when all approved) */
   currentDay: number;
@@ -690,6 +855,10 @@ export interface OjtProgress {
 }
 
 export interface DayChecksInput {
+  /**
+     * @maxItems 512
+     * @items.maxLength 128
+     */
   checked: string[];
 }
 
@@ -749,11 +918,40 @@ export interface QuizQuestion {
 }
 
 export interface QuizQuestionInput {
-  /** @minLength 1 */
+  /**
+     * @minLength 1
+     * @maxLength 4000
+     */
   question: string;
-  /** @minItems 2 */
+  /**
+     * @minItems 2
+     * @maxItems 16
+     * @items.maxLength 2000
+     */
   options: string[];
   correctIndex: number;
+}
+
+export type QuizStatusKind = typeof QuizStatusKind[keyof typeof QuizStatusKind];
+
+
+export const QuizStatusKind = {
+  standalone: 'standalone',
+} as const;
+
+export interface QuizStatus {
+  id: number;
+  title: string;
+  /** @nullable */
+  description: string | null;
+  kind: QuizStatusKind;
+  supervisors: boolean;
+  passMark: number;
+  allowRetake: boolean;
+  attemptCount: number;
+  /** @nullable */
+  bestScore: number | null;
+  passed: boolean;
 }
 
 export interface QuizVersion {
@@ -789,10 +987,17 @@ export interface Quiz {
 
 export interface QuizVersionInput {
   language: VersionLanguage;
-  /** @minLength 1 */
+  /**
+     * @minLength 1
+     * @maxLength 300
+     */
   title: string;
+  /** @maxLength 10000 */
   description?: string;
-  /** @minItems 1 */
+  /**
+     * @minItems 1
+     * @maxItems 200
+     */
   questions: QuizQuestionInput[];
 }
 
@@ -803,6 +1008,7 @@ export interface QuizVersionsDetail {
 }
 
 export interface QuizVersionsInput {
+  /** @maxItems 4 */
   versions: QuizVersionInput[];
 }
 
@@ -831,8 +1037,12 @@ export interface QuizSummary {
 }
 
 export interface QuizInput {
-  /** @minLength 1 */
+  /**
+     * @minLength 1
+     * @maxLength 300
+     */
   title: string;
+  /** @maxLength 10000 */
   description?: string;
   /**
      * @minimum 0
@@ -840,8 +1050,12 @@ export interface QuizInput {
      */
   passMark: number;
   allowRetake: boolean;
-  /** @minItems 1 */
+  /**
+     * @minItems 1
+     * @maxItems 200
+     */
   questions: QuizQuestionInput[];
+  /** @maxItems 4 */
   versions?: QuizVersionInput[];
   audience?: Audience;
   actorId: number;
@@ -850,6 +1064,7 @@ export interface QuizInput {
 export interface QuizAttemptInput {
   userId: number;
   language?: Language;
+  /** @maxItems 200 */
   answers: number[];
 }
 
@@ -874,6 +1089,11 @@ export interface QuizResult {
 }
 
 export interface QuizAttempt {
+  /**
+     * Milliseconds remaining in this attempt's cooldown at server response time.
+     * @minimum 0
+     */
+  retakeWaitMs: number;
   id: number;
   quizId: number;
   quizTitle: string;
@@ -1072,7 +1292,10 @@ export interface UpdateVersionInput {
   title: string;
   description: string;
   body: string;
-  /** The quiz in this language; leave empty to use the English quiz */
+  /**
+     * The quiz in this language; leave empty to use the English quiz
+     * @maxItems 200
+     */
   questions?: QuizQuestionInput[];
 }
 
@@ -1083,6 +1306,7 @@ export interface UpdateVersionsDetail {
 }
 
 export interface UpdateVersionsInput {
+  /** @maxItems 4 */
   versions: UpdateVersionInput[];
 }
 
@@ -1110,8 +1334,12 @@ export interface UpdateInput {
      */
   passMark: number;
   allowRetake: boolean;
-  /** @minItems 1 */
+  /**
+     * @minItems 1
+     * @maxItems 200
+     */
   questions: QuizQuestionInput[];
+  /** @maxItems 4 */
   versions?: UpdateVersionInput[];
   audience?: Audience;
   /** Library items to attach */
@@ -1157,6 +1385,7 @@ export interface UpdateRecipient {
 export type LibraryVersionInputFile = {
   fileName: string;
   filePath: string;
+  /** @minimum 1 */
   fileSize: number;
   mimeType: string;
 };
@@ -1222,7 +1451,7 @@ export interface LibraryUploadFile {
   fileName: string;
   /** @minLength 1 */
   filePath: string;
-  /** @minimum 0 */
+  /** @minimum 1 */
   fileSize: number;
   mimeType: string;
   folder?: string;
@@ -1235,7 +1464,7 @@ export interface LibraryUploadInput {
   supervisorOnly?: boolean;
   /**
      * @minItems 1
-     * @maxItems 500
+     * @maxItems 20
      */
   files: LibraryUploadFile[];
 }
@@ -1243,13 +1472,14 @@ export interface LibraryUploadInput {
 export interface UploadUrlRequest {
   /** @minLength 1 */
   name: string;
-  /** @minimum 0 */
+  /** @minimum 1 */
   size: number;
   contentType: string;
 }
 
 export interface UploadUrlResponse {
   uploadURL: string;
+  resumable?: boolean;
   objectPath: string;
 }
 
@@ -1280,7 +1510,37 @@ export interface TopicCount {
   count: number;
 }
 
+export type QuizReportRowResult = typeof QuizReportRowResult[keyof typeof QuizReportRowResult];
+
+
+export const QuizReportRowResult = {
+  Passed: 'Passed',
+  Failed: 'Failed',
+  Pending: 'Pending',
+  Locked: 'Locked',
+} as const;
+
+export interface QuizReportRow {
+  quizId: number;
+  title: string;
+  kind: string;
+  userId: number;
+  name: string;
+  city: string;
+  /** @nullable */
+  foCode: string | null;
+  group: string;
+  attempts: number;
+  /** @nullable */
+  best: number | null;
+  result: QuizReportRowResult;
+  /** @nullable */
+  lastAttempt: string | null;
+}
+
 export interface FoOjtSummary {
+  /** First successful sign-in per OJT calendar day in India, newest first */
+  ojtLogins: string[];
   userId: number;
   name: string;
   city: string;
@@ -1301,6 +1561,11 @@ export interface FoOjtSummary {
      * @nullable
      */
   icName: string | null;
+  /**
+     * Active OJT trainer
+     * @nullable
+     */
+  trainerName?: string | null;
   /** @nullable */
   lastSignInAt: string | null;
   /**
@@ -1344,6 +1609,16 @@ export interface ReviewQueueItem {
   dayTitle: string;
   submittedAt: string;
   redoCount: number;
+  /**
+     * Saved photos for this day in the current OJT attempt
+     * @minimum 0
+     */
+  photoCount: number;
+  /**
+     * Saved videos for this day in the current OJT attempt
+     * @minimum 0
+     */
+  videoCount: number;
 }
 
 export interface LeaderboardEntry {
@@ -1423,6 +1698,28 @@ export interface ActivityEntry {
   createdAt: string;
 }
 
+export type GetAttendanceParams = {
+  day: string;
+  stage: Stage;
+};
+
+export type EmailLogin200Status = typeof EmailLogin200Status[keyof typeof EmailLogin200Status];
+
+
+export const EmailLogin200Status = {
+  code_sent: 'code_sent',
+  signed_in: 'signed_in',
+} as const;
+
+export type EmailLogin200 = {
+  status: EmailLogin200Status;
+};
+
+export type StartOjtEvidence200 = {
+  ready: boolean;
+  uploadURL?: string;
+};
+
 export type ListQuizzesParams = {
   userId?: number;
 };
@@ -1436,10 +1733,27 @@ export type ListLibraryItemsParams = {
   topic?: string;
 };
 
+export type CheckRigDriveAccess200 = {
+  /** @nullable */
+  city: string | null;
+  results?: RigCityAccess[];
+};
+
 export type GetRigMediaStatusParams = {
   city: string;
   shift: RigShift;
   icNumber: string;
+};
+
+export type GetMyRigHistoryParams = {
+  date?: string;
+  /** @minimum 0 */
+  offset?: number;
+};
+
+export type GetMyRigHistory200 = {
+  items: RigMediaItem[];
+  hasMore: boolean;
 };
 
 export type GetRigPenaltiesParams = {
@@ -1453,6 +1767,11 @@ export type GetRigPenaltiesParams = {
 };
 
 export type ListRigMediaParams = {
+  /**
+   * Skip this many matching submissions
+   * @minimum 0
+   */
+  offset?: number;
   city?: string;
   status?: ListRigMediaStatus;
   date?: string;
